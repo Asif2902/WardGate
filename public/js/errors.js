@@ -1,0 +1,163 @@
+import { ethers } from "../vendor/ethers.min.js";
+import { ERC8004_REGISTRY_ABI, WARDGATE_VAULT_ABI } from "./abis.js";
+
+const EXTRA_ERROR_ABI = [
+  "error OwnableUnauthorizedAccount(address account)",
+  "error SafeERC20FailedOperation(address token)",
+  "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+];
+
+const vaultIface = new ethers.Interface([...WARDGATE_VAULT_ABI, ...EXTRA_ERROR_ABI]);
+const registryIface = new ethers.Interface([...ERC8004_REGISTRY_ABI, ...EXTRA_ERROR_ABI]);
+
+function fmtTusd8(value) {
+  try {
+    return `${ethers.formatUnits(BigInt(value), 6)} tUSD8`;
+  } catch {
+    return String(value);
+  }
+}
+
+export function extractRevertData(err) {
+  if (!err) return null;
+  const candidates = [
+    err.data,
+    err.revert?.data,
+    err.error?.data,
+    err.info?.error?.data,
+    err.info?.error?.data?.originalError?.data,
+    err.cause?.data,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.startsWith("0x") && c.length >= 10) return c;
+    if (c && typeof c === "object" && typeof c.data === "string" && c.data.startsWith("0x")) return c.data;
+  }
+  const msg = String(err.message || err.shortMessage || "");
+  const match = msg.match(/0x[0-9a-fA-F]{8,}/);
+  return match ? match[0] : null;
+}
+
+export function decodeCustomErrorData(hexData) {
+  if (!hexData || typeof hexData !== "string" || !hexData.startsWith("0x") || hexData.length < 10) {
+    return null;
+  }
+
+  let parsed = null;
+  for (const iface of [vaultIface, registryIface]) {
+    try {
+      parsed = iface.parseError(hexData);
+      if (parsed) break;
+    } catch {
+      // Continue
+    }
+  }
+  if (!parsed) return null;
+
+  const args = parsed.args;
+  switch (parsed.name) {
+    case "SessionInactiveOrExpired": {
+      const expiresAt = Number(args.expiresAt ?? args[1]);
+      const now = Number(args.currentTimestamp ?? args[2]);
+      const expired = expiresAt > 0 && now >= expiresAt;
+      return {
+        code: "SessionInactiveOrExpired",
+        title: expired ? "Session Key Expired" : "Session Key Revoked / Inactive",
+        detail: expired
+          ? `Session expired at ${new Date(expiresAt * 1000).toLocaleString()}. Reconfigure session to resume.`
+          : `Session key ${args[0]} is inactive or disabled by the Emergency Kill-Switch.`,
+      };
+    }
+    case "CooldownActive": {
+      const nextAllowed = Number(args[0]);
+      const now = Number(args[1]);
+      const remaining = Math.max(1, nextAllowed - now);
+      return {
+        code: "CooldownActive",
+        title: "Velocity Circuit Breaker Triggered",
+        detail: `Cooldown active — retry in ${remaining}s.`,
+      };
+    }
+    case "ExceedsPerTxCap":
+      return {
+        code: "ExceedsPerTxCap",
+        title: "Exceeds Per-Transaction Cap",
+        detail: `Requested ${fmtTusd8(args[0])} exceeds session maxPerTx (${fmtTusd8(args[1])}).`,
+      };
+    case "ExceedsDailyCap":
+      return {
+        code: "ExceedsDailyCap",
+        title: "Exceeds Rolling 24-Hour Daily Cap",
+        detail: `Requested ${fmtTusd8(args[0])}, but only ${fmtTusd8(args[1])} remains of ${fmtTusd8(args[2])}.`,
+      };
+    case "IntentMismatch":
+      return {
+        code: "IntentMismatch",
+        title: "Cryptographic Intent Mismatch (Blocked)",
+        detail: `Intent hash ${args[0]} was not pre-approved or was already consumed. Prompt injection tampering was deterministically rejected on-chain.`,
+      };
+    case "InsufficientVaultBalance":
+      return {
+        code: "InsufficientVaultBalance",
+        title: "Insufficient Available Vault Balance",
+        detail: `Available unreserved vault balance is ${fmtTusd8(args[0])}; ${fmtTusd8(args[1])} required.`,
+      };
+    case "QuarantineItemNotFound":
+      return { code: "QuarantineItemNotFound", title: "Quarantine Entry Not Found", detail: `Entry #${args[0]} does not exist.` };
+    case "QuarantineAlreadyResolved":
+      return { code: "QuarantineAlreadyResolved", title: "Quarantine Entry Already Resolved", detail: `Entry #${args[0]} was already approved or rejected.` };
+    case "InvalidPolicy":
+      return { code: "InvalidPolicy", title: "Invalid Policy Parameter", detail: String(args[0]) };
+    case "ZeroAddress":
+      return { code: "ZeroAddress", title: "Invalid Zero Address", detail: "Address cannot be 0x0000...0000." };
+    case "ZeroAmount":
+      return { code: "ZeroAmount", title: "Zero Amount Rejected", detail: "Amount must be greater than zero." };
+    case "OwnableUnauthorizedAccount":
+      return {
+        code: "OwnableUnauthorizedAccount",
+        title: "Vault Owner Wallet Required",
+        detail: `Connected wallet ${args[0]} is not the WardGateVault owner.`,
+      };
+    case "ERC20InsufficientAllowance":
+      return {
+        code: "ERC20InsufficientAllowance",
+        title: "Insufficient tUSD8 Allowance",
+        detail: `Current allowance is ${fmtTusd8(args[1])}; ${fmtTusd8(args[2])} needed.`,
+      };
+    case "ERC20InsufficientBalance":
+      return {
+        code: "ERC20InsufficientBalance",
+        title: "Insufficient Wallet tUSD8 Balance",
+        detail: `Wallet holds ${fmtTusd8(args[1])}; ${fmtTusd8(args[2])} needed.`,
+      };
+    case "AlreadyRegistered":
+      return { code: "AlreadyRegistered", title: "Already Registered in ERC-8004", detail: `Entity ${args[0]} already holds Agent ID #${args[1]}.` };
+    case "EntityNotRegistered":
+      return { code: "EntityNotRegistered", title: "Unregistered Entity", detail: `Register ${args[0]} in ERC8004Registry before assigning a score.` };
+    case "ScoreOutOfRange":
+      return { code: "ScoreOutOfRange", title: "Score Out of Range", detail: `Score ${args[0]} exceeds max allowed (${args[1]}).` };
+    case "SelfFeedbackNotAllowed":
+      return { code: "SelfFeedbackNotAllowed", title: "Self-Feedback Blocked", detail: "An identity cannot submit feedback for itself." };
+    case "UnauthorizedActor":
+      return { code: "UnauthorizedActor", title: "Unauthorized Registry Actor", detail: `${args[0]} lacks registry permission.` };
+    default:
+      return { code: parsed.name, title: parsed.name, detail: `Reverted with ${parsed.name}.` };
+  }
+}
+
+export function decodeError(err) {
+  if (!err) return { code: "Unknown", title: "Unknown Error", detail: "Unexpected failure." };
+  if (err.code === "ACTION_REJECTED" || err.code === 4001) {
+    return { code: "UserRejected", title: "Signature Cancelled", detail: "You rejected the wallet transaction request." };
+  }
+  const hexData = extractRevertData(err);
+  if (hexData) {
+    const decoded = decodeCustomErrorData(hexData);
+    if (decoded) return decoded;
+  }
+  const msg = String(err.shortMessage || err.reason || err.message || err);
+  if (msg.toLowerCase().includes("insufficient funds")) {
+    return { code: "InsufficientGas", title: "Insufficient tQDAY Gas", detail: "Claim tQDAY from https://faucet.qday.info/en." };
+  }
+  return { code: err.code || "Error", title: "Operation Failed", detail: msg };
+}

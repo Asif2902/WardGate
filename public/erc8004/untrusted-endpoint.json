@@ -1,0 +1,18 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Unverified External Signal Endpoint",
+  "description": "Newly registered third-party x402 endpoint with low ERC-8004 trust score (< minReputationScore), routed into WardGate Quarantine Escrow until explicit Vault Owner resolution.",
+  "chainId": 44005,
+  "network": "eip155:44005",
+  "paymentAsset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "paymentAssetDecimals": 6,
+  "endpoints": [
+    {
+      "protocol": "x402",
+      "version": 2,
+      "path": "/api/x402/untrusted",
+      "method": "GET"
+    }
+  ],
+  "supportedTrust": ["reputation"]
+}

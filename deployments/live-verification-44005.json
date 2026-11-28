@@ -1,0 +1,51 @@
+{
+  "verifiedAt": "2026-11-28T05:58:14.836Z",
+  "network": "QDay Aevum Testnet",
+  "chainId": 44005,
+  "vaultAddress": "0x609A9D897DB4c554a03d4304c8EF42b56ea32e31",
+  "registryAddress": "0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7",
+  "agentSessionAddress": "0x435b0C9D33e47d7A6C21919909591e42F4074e6F",
+  "flows": {
+    "trustedX402": {
+      "approveIntentTx": "https://explorer-test.qday.info/tx/0x437fa1de4bdcb71efedb8ff3f797dcc9246a50000d6110e8e48ff3facc4dd6b0",
+      "paymentExecutedTx": "https://explorer-test.qday.info/tx/0x66e54cb1976e748493524c5f4f1ef8f4aee3783e57a451f6372c375beb5feec7",
+      "blockNumber": 4321105,
+      "httpChallengeStatus": 402,
+      "httpUnlockStatus": 200,
+      "paidAmount": "0.1 tUSD8"
+    },
+    "velocityCircuitBreaker": {
+      "errorCode": "CooldownActive",
+      "detail": "Payment blocked by on-chain cooldown window. Wait 11s (until 2026-11-28T05:58:36.000Z) before retrying.",
+      "revertedTx": "https://explorer-test.qday.info/tx/0xc6c6f1d8b35740d5c92ca38a10afff815636861c102262f22e413105b8d9db6c",
+      "blockNumber": 4321111
+    },
+    "promptInjectionDefense": {
+      "legitimateApproveTx": "https://explorer-test.qday.info/tx/0xb8890a70fd6a803f1edfc1cb9d93967ba0c0aaecade8250cb30e7c547deeb19e",
+      "recipientHijackRevertedTx": "https://explorer-test.qday.info/tx/0xf89e43fc7b84729160573cbe3197941df4439ec13a8c69bdd56e2d87de2fcb68",
+      "recipientHijackError": "IntentMismatch",
+      "amountInflationRevertedTx": "https://explorer-test.qday.info/tx/0x8915598d11c39ffd95e77d13e158c5a8684c1c6fca9b67c5f556930f384525d8",
+      "amountInflationError": "IntentMismatch"
+    },
+    "quarantineEscrow": {
+      "quarantinedTx1": "https://explorer-test.qday.info/tx/0xc5bceb97a350c8ff86fff93bc9491bab6719c53d682238e5c658b3b484929b15",
+      "approvedQuarantineId": "0",
+      "ownerApproveTx": "https://explorer-test.qday.info/tx/0x423450041faebdcc9f63a3f3cd033c1d975f144f9737be34bfd7b7bb225d3fd7",
+      "postApprovalX402Status": 200,
+      "quarantinedTx2": "https://explorer-test.qday.info/tx/0x3a922c4d13cf3d7749facfbe14c272eed473891d9814702419a176d93b0c2393",
+      "rejectedQuarantineId": "1",
+      "ownerRejectTx": "https://explorer-test.qday.info/tx/0x3f9c67267eb7d61ef134fca038c7c40b263f06dd23df69545ea9db2ddba2eac1"
+    },
+    "capAndKillSwitch": {
+      "exceedsPerTxCapRevertedTx": "https://explorer-test.qday.info/tx/0x58cc267c296bfc062315795a3640500d777cb80d42d014df30baabafb684c1fd",
+      "emergencyRevokeTx": "https://explorer-test.qday.info/tx/0x9209c961e05621f8755c141ff27ced3057a6d83d2f2074cfb74cfe551ef32175",
+      "postRevokeRevertedTx": "https://explorer-test.qday.info/tx/0xac9f013f3717de568c1124da79031faf9faf31806ce17162d523d8c04f138441",
+      "restoreSessionTx": "https://explorer-test.qday.info/tx/0x497df61e5c86ae1eafe4df745eee73f3e24b7c764528ba3165c37638213c67f9"
+    }
+  },
+  "finalState": {
+    "vaultTotal": "2.8 tUSD8",
+    "vaultAvailable": "2.8 tUSD8",
+    "agentRemainingGas": "0.0490720952 tQDAY"
+  }
+}

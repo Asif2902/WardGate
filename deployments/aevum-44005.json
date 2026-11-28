@@ -1,0 +1,97 @@
+{
+  "network": "QDay Aevum Testnet",
+  "chainId": 44005,
+  "rpcUrl": "https://rpc-test.qday.info",
+  "explorerUrl": "https://explorer-test.qday.info",
+  "deployedAt": "2026-11-28T05:35:09.957Z",
+  "deployer": "0x9AFe5CeF11fC10756faef213f7A30D9873B5d372",
+  "contracts": {
+    "tUSD8": {
+      "address": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "symbol": "tUSD8",
+      "decimals": 6,
+      "explorer": "https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483"
+    },
+    "ERC8004Registry": {
+      "address": "0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7",
+      "txHash": "0xe006051322710e1ed93e72cf19098736e55fc021d3dfb1c7f94974434aa5826e",
+      "blockNumber": 4319727,
+      "explorer": "https://explorer-test.qday.info/address/0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7",
+      "txExplorer": "https://explorer-test.qday.info/tx/0xe006051322710e1ed93e72cf19098736e55fc021d3dfb1c7f94974434aa5826e"
+    },
+    "WardGateVault": {
+      "address": "0x609A9D897DB4c554a03d4304c8EF42b56ea32e31",
+      "txHash": "0x744f8f223ff68682b9f949a2f72b702243b131dd59345f3d28b8feea7e665d2d",
+      "blockNumber": 4319729,
+      "explorer": "https://explorer-test.qday.info/address/0x609A9D897DB4c554a03d4304c8EF42b56ea32e31",
+      "txExplorer": "https://explorer-test.qday.info/tx/0x744f8f223ff68682b9f949a2f72b702243b131dd59345f3d28b8feea7e665d2d"
+    }
+  },
+  "bootstrap": {
+    "completedAt": "2026-11-28T05:36:37.348Z",
+    "agentSessionAddress": "0x435b0C9D33e47d7A6C21919909591e42F4074e6F",
+    "trustedMerchantAddress": "0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE",
+    "trustedMerchantScore": 92,
+    "untrustedMerchantAddress": "0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf",
+    "untrustedMerchantScore": 20,
+    "attackerAddress": "0x909e3A28EcbE7760108E1EeEB3E3598dff1cc13d",
+    "initialPolicy": {
+      "maxPerTx": "5.00 tUSD8",
+      "dailyCap": "20.00 tUSD8",
+      "cooldownSeconds": 15,
+      "minReputationScore": 70,
+      "expiresAt": 1798436191
+    },
+    "vaultBalance": "3.0 tUSD8",
+    "transactions": [
+      {
+        "label": "fund_agent_gas",
+        "txHash": "0xaf77a3b6a2b41229a35465927d1716d7b3645f83730157be8e75908102236945",
+        "blockNumber": 4319780,
+        "explorer": "https://explorer-test.qday.info/tx/0xaf77a3b6a2b41229a35465927d1716d7b3645f83730157be8e75908102236945"
+      },
+      {
+        "label": "register_trusted_merchant",
+        "txHash": "0xc3551f0d7e84e176a77995f56c0725929c11ed51683d8b75bfef974b0f4bd515",
+        "blockNumber": 4319785,
+        "explorer": "https://explorer-test.qday.info/tx/0xc3551f0d7e84e176a77995f56c0725929c11ed51683d8b75bfef974b0f4bd515"
+      },
+      {
+        "label": "set_trusted_score_92",
+        "txHash": "0xa7c2a31921a32738053e1016c9fbb5045ec4abc604e60e14f58423e79b87a2a7",
+        "blockNumber": 4319789,
+        "explorer": "https://explorer-test.qday.info/tx/0xa7c2a31921a32738053e1016c9fbb5045ec4abc604e60e14f58423e79b87a2a7"
+      },
+      {
+        "label": "register_untrusted_merchant",
+        "txHash": "0x8783a50d5973be89fa9b106b925f2bbacec513c50443e26ff1d3bb8d5584c359",
+        "blockNumber": 4319794,
+        "explorer": "https://explorer-test.qday.info/tx/0x8783a50d5973be89fa9b106b925f2bbacec513c50443e26ff1d3bb8d5584c359"
+      },
+      {
+        "label": "set_untrusted_score_20",
+        "txHash": "0x2c4740fe7034b7644205fd88c51d07209479503faaf60f1c4b58ef4b9f10d3de",
+        "blockNumber": 4319799,
+        "explorer": "https://explorer-test.qday.info/tx/0x2c4740fe7034b7644205fd88c51d07209479503faaf60f1c4b58ef4b9f10d3de"
+      },
+      {
+        "label": "approve_tusd8_vault",
+        "txHash": "0xeaad5ff82c98c201aa9976750904570553c6bb5dbd7c6592f4b5280f6b8b5115",
+        "blockNumber": 4319803,
+        "explorer": "https://explorer-test.qday.info/tx/0xeaad5ff82c98c201aa9976750904570553c6bb5dbd7c6592f4b5280f6b8b5115"
+      },
+      {
+        "label": "deposit_3.0_tUSD8",
+        "txHash": "0xe0f2132f2c92388e2c7358c314fac8d77856d8bed3e47b516e0781f7643800a1",
+        "blockNumber": 4319808,
+        "explorer": "https://explorer-test.qday.info/tx/0xe0f2132f2c92388e2c7358c314fac8d77856d8bed3e47b516e0781f7643800a1"
+      },
+      {
+        "label": "configure_agent_session",
+        "txHash": "0x82913fee7f979d199aab8bd9059a0831bba9bcc67b60e27a7c3c297faed30cbc",
+        "blockNumber": 4319813,
+        "explorer": "https://explorer-test.qday.info/tx/0x82913fee7f979d199aab8bd9059a0831bba9bcc67b60e27a7c3c297faed30cbc"
+      }
+    ]
+  }
+}

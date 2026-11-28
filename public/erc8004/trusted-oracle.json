@@ -1,0 +1,18 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "QDay Live Intelligence Oracle",
+  "description": "Verified real-time QDay Aevum network, block, gas, and vault liquidity telemetry feed gated via HTTP 402 (x402) in 6-decimal tUSD8.",
+  "chainId": 44005,
+  "network": "eip155:44005",
+  "paymentAsset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "paymentAssetDecimals": 6,
+  "endpoints": [
+    {
+      "protocol": "x402",
+      "version": 2,
+      "path": "/api/x402/trusted",
+      "method": "GET"
+    }
+  ],
+  "supportedTrust": ["reputation"]
+}

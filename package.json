@@ -1,0 +1,29 @@
+{
+  "name": "wardgate",
+  "version": "1.0.0",
+  "description": "WardGate — Deterministic, Zero-Trust Payment Firewall and Live HTTP 402 (x402) Gateway for Autonomous AI Agents on QDay Aevum Testnet",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "test:protocol": "node --test test/x402-and-errors.test.js",
+    "check:network": "node scripts/check-network.js",
+    "deploy:aevum": "hardhat run scripts/deploy.js --network aevum",
+    "bootstrap:aevum": "hardhat run scripts/bootstrap-testnet.js --network aevum",
+    "dev": "node server/dev-server.js",
+    "verify:live": "node scripts/verify-live-e2e.js"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.1.0",
+    "dotenv": "^16.4.7",
+    "ethers": "^6.13.5"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",
+    "hardhat": "^3.23.0"
+  }
+}
