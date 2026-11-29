@@ -305,7 +305,7 @@
     inset-inline: 0;
     z-index: 45;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     min-block-size: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
     padding-block-end: env(safe-area-inset-bottom, 0px);
     background-color: var(--surface);
@@ -1527,6 +1527,8 @@
 @media (forced-colors: active) {
   .wg-card,
   .wg-summary-card,
+  .wg-vault-strip,
+  .wg-mode-card,
   .wg-btn,
   .wg-modal,
   .wg-toast,
@@ -1534,4 +1536,201 @@
   .wg-callout {
     border: 1px solid CanvasText;
   }
+}
+
+/* ==========================================================================
+   8. WardGate v2 Multi-User Vault Context Strip, Payment Modes & MCP Layout
+   ========================================================================== */
+.wg-vault-strip {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4) var(--space-6);
+}
+
+.wg-vault-strip__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-vault-strip__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  flex: 1 1 320px;
+}
+
+.wg-vault-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-vault-strip__active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-vault-strip__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.wg-vault-strip__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-vault-strip__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.wg-vault-select {
+  block-size: 36px;
+  inline-size: auto;
+  min-inline-size: 210px;
+  font-size: var(--text-helper);
+}
+
+@media (width < 720px) {
+  .wg-vault-strip {
+    padding: var(--space-4);
+  }
+
+  .wg-vault-strip__status {
+    gap: var(--space-4);
+  }
+
+  .wg-vault-select {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+}
+
+/* Compact 24h / 7d / 30d Rolling Window Meters inside Summary Card */
+.wg-window-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: var(--space-1);
+}
+
+.wg-window-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-window-row__label {
+  font-size: var(--text-overline);
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.wg-window-row__val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wg-window-row .wg-cap-bar {
+  margin-block: 0;
+}
+
+/* Vault Payment Execution Mode Cards (Automatic vs Manual Approval) */
+.wg-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (width < 768px) {
+  .wg-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-mode-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.wg-mode-card.is-selected {
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.wg-mode-card.is-selected-warning {
+  border-color: var(--warning);
+  background-color: var(--surface);
+}
+
+.wg-mode-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Sandbox MCP Token Strip inside Agent Lab */
+.wg-sandbox-token-bar {
+  padding: var(--space-4) var(--space-6);
+  border-block-end: 1px solid var(--border);
+  background-color: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (width < 720px) {
+  .wg-sandbox-token-bar {
+    padding: var(--space-4);
+  }
+}
+
+/* AI Agents & MCP Split Layout */
+.wg-mcp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (width < 1100px) {
+  .wg-mcp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Sub-line text inside table cells */
+.wg-cell-sub {
+  font-size: var(--text-helper);
+  color: var(--text-3);
+  margin-block-start: 2px;
+  overflow-wrap: anywhere;
 }

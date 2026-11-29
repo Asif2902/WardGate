@@ -3,8 +3,8 @@ import {
   getEnvConfig,
   getProvider,
   getRegistryContract,
+  getRegistryV2Contract,
   getTusd8Contract,
-  getVaultContract,
 } from "../../lib/chain.js";
 import {
   applyX402Cors,
@@ -24,16 +24,17 @@ export default async function handler(req, res) {
   }
 
   const cfg = getEnvConfig();
-  if (!ethers.isAddress(cfg.trustedMerchantAddress) || !ethers.isAddress(cfg.vaultAddress)) {
+  const hasVaultInfra = ethers.isAddress(cfg.vaultFactoryAddress) || ethers.isAddress(cfg.vaultAddress);
+  if (!ethers.isAddress(cfg.trustedMerchantAddress) || !hasVaultInfra) {
     return res.status(503).json({
-      error: "Trusted x402 endpoint is not configured. Deploy and bootstrap WardGate first.",
+      error: "Trusted x402 testbed endpoint is not configured. Deploy WardGate contracts first.",
     });
   }
 
   const priceUnits = cfg.pricing.trustedUnits;
   const challenge = buildPaymentRequiredChallenge({
     resource: "/api/x402/trusted",
-    description: "Verified QDay Aevum Real-Time Network & Liquidity Intelligence Feed (ERC-8004 Trusted Provider)",
+    description: "Verified QDay Aevum Real-Time Network & Liquidity Intelligence Feed (ERC-8004 Attested Testbed Oracle)",
     amountUnits: priceUnits,
     recipient: cfg.trustedMerchantAddress,
     merchantTrustTier: "trusted",
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
     return res.status(402).json({
       status: 402,
       error: "Payment Required",
-      message: `Pay ${challenge.requirement.amountFormatted} tUSD8 via WardGateVault to unlock this verified x402 feed.`,
+      message: `Pay ${challenge.requirement.amountFormatted} tUSD8 via your WardGate smart vault to unlock this verified x402 feed.`,
       paymentRequirements: challenge.requirement,
     });
   }
@@ -57,6 +58,7 @@ export default async function handler(req, res) {
     expectedRecipient: cfg.trustedMerchantAddress,
     minAmountUnits: priceUnits,
     expectedTaskId: proof.taskId || null,
+    resource: "/api/x402/trusted",
   });
 
   if (!verification.verified) {
@@ -75,19 +77,34 @@ export default async function handler(req, res) {
     });
   }
 
-  // Payment verified live on QDay Aevum -> assemble real live paid telemetry payload
   const provider = getProvider();
-  const vault = getVaultContract(provider);
-  const registry = getRegistryContract(provider);
   const tusd8 = getTusd8Contract(provider);
 
-  const [block, feeData, totalSupply, vaultBal, merchantDetails, totalAgents] = await Promise.all([
+  let merchantInfo = { agentId: "0", score: 0, uri: "", attested: false };
+  if (ethers.isAddress(cfg.registryV2Address)) {
+    const regV2 = getRegistryV2Contract(provider);
+    const ev = await regV2.evaluateTrust(cfg.trustedMerchantAddress);
+    merchantInfo = {
+      agentId: ev.agentId.toString(),
+      score: Number(ev.effectiveScore),
+      uri: ev.agentURI,
+      attested: Boolean(ev.attested),
+    };
+  } else {
+    const regV1 = getRegistryContract(provider);
+    const d = await regV1.getReputationDetails(cfg.trustedMerchantAddress);
+    merchantInfo = {
+      agentId: d.agentId.toString(),
+      score: Number(d.score),
+      uri: d.agentURI,
+      attested: true,
+    };
+  }
+
+  const [block, feeData, totalSupply] = await Promise.all([
     provider.getBlock("latest"),
     provider.getFeeData(),
     tusd8.totalSupply(),
-    vault.vaultBalance(),
-    registry.getReputationDetails(cfg.trustedMerchantAddress),
-    registry.totalRegisteredAgents(),
   ]);
 
   const paymentResponseHeader = buildPaymentResponseHeader(verification);
@@ -97,14 +114,17 @@ export default async function handler(req, res) {
   return res.status(200).json({
     status: 200,
     unlocked: true,
+    endpointCategory: "sandbox_testbed_oracle",
     provider: {
-      name: "QDay Live Intelligence Oracle (Trusted x402)",
+      name: "QDay Live Intelligence Oracle (Attested x402 Testbed)",
       merchantAddress: cfg.trustedMerchantAddress,
-      erc8004AgentId: merchantDetails.agentId.toString(),
-      erc8004Score: Number(merchantDetails.score),
-      erc8004Uri: merchantDetails.agentURI,
+      erc8004AgentId: merchantInfo.agentId,
+      erc8004Score: merchantInfo.score,
+      erc8004Attested: merchantInfo.attested,
+      erc8004Uri: merchantInfo.uri,
     },
     settlementProof: {
+      vaultAddress: verification.vaultAddress,
       txHash: verification.txHash,
       blockNumber: verification.blockNumber,
       explorerUrl: verification.explorerUrl,
@@ -120,8 +140,6 @@ export default async function handler(req, res) {
       latestBlockTime: new Date(block.timestamp * 1000).toISOString(),
       gasPriceGwei: feeData.gasPrice ? ethers.formatUnits(feeData.gasPrice, "gwei") : "n/a",
       tusd8TotalSupply: `${ethers.formatUnits(totalSupply, 6)} tUSD8`,
-      wardGateVaultTvl: `${ethers.formatUnits(vaultBal, 6)} tUSD8`,
-      erc8004TotalRegisteredAgents: Number(totalAgents),
     },
   });
 }

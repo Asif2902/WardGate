@@ -1,5 +1,12 @@
 import { ethers } from "./vendor/ethers.min.js";
-import { ERC20_ABI, ERC8004_REGISTRY_ABI, WARDGATE_VAULT_ABI } from "./js/abis.js";
+import {
+  ERC20_ABI,
+  ERC8004_REGISTRY_ABI,
+  ERC8004_REGISTRY_V2_ABI,
+  MULTICALL3_ABI,
+  WARDGATE_FACTORY_ABI,
+  WARDGATE_VAULT_V2_ABI,
+} from "./js/abis.js";
 import { createAuditController } from "./js/audit.js";
 import { decodeError } from "./js/errors.js";
 import { createWalletController } from "./js/wallet.js";
@@ -20,13 +27,25 @@ import {
 } from "./js/components.js";
 
 const $ = (id) => document.getElementById(id);
+const SIWE_STORAGE_KEY = "wardgate_siwe_session_v2";
+const THEME_STORAGE_KEY = "wardgate_theme_v2";
 
 const VIEW_META = {
-  agent: { title: "Agent Lab", showSummary: true },
-  policy: { title: "Vault & Policy", showSummary: true },
-  quarantine: { title: "Quarantine", showSummary: false },
-  audit: { title: "Audit Log", showSummary: false },
-  docs: { title: "Documentation", showSummary: false },
+  agent: { title: "Agent Lab", showSummary: true, showVaultStrip: true },
+  policy: { title: "Vault & Policy", showSummary: true, showVaultStrip: true },
+  mcp: { title: "AI Agents & MCP", showSummary: false, showVaultStrip: true },
+  quarantine: { title: "Pending Approvals", showSummary: false, showVaultStrip: false },
+  audit: { title: "Audit Log", showSummary: false, showVaultStrip: false },
+  docs: { title: "Documentation", showSummary: false, showVaultStrip: false },
+};
+
+const HOLD_REASON_LABELS = {
+  0: "Low trust score",
+  1: "Manual approval mode",
+  2: "Above auto-approve ceiling",
+  LOW_TRUST_SCORE: "Low trust score",
+  MANUAL_MODE: "Manual approval mode",
+  ABOVE_AUTO_CEILING: "Above auto-approve ceiling",
 };
 
 const state = {
@@ -35,24 +54,37 @@ const state = {
   wallet: null,
   walletState: null,
   audit: null,
+  userVaults: [],
+  activeVaultAddress: null,
   vaultOwner: null,
+  paymentMode: 0,
+  sessionKeys: [],
+  selectedSessionKey: null,
+  siweAuthenticated: false,
+  siweAddress: null,
+  siweToken: null,
+  pairedAgents: [],
+  offchainPayments: [],
+  offchainByQId: new Map(),
   activeView: "agent",
   activePolicyTab: "liquidity",
   activeAuditFilter: "all",
   auditSearchQuery: "",
   auditVisibleLimit: 20,
-  auditLoadedOnce: false,
   quarantineLoadedOnce: false,
   lastApprovedQuarantine: null,
-  policyLoadedOnce: false,
-  loadedPolicySnapshot: null,
+  inspectedRepState: {
+    address: null,
+    allowlisted: false,
+    denylisted: false,
+  },
   policyMinScore: 70,
   cooldownLeft: 0,
-  cooldownRule: 15,
+  cooldownRule: 10,
   pendingQuarantineAction: null,
-  modalTriggerEl: null,
   drawerTriggerEl: null,
   lastTracePayload: null,
+  lastMcpJsonText: "",
   walletModalSelectedId: null,
   walletConnectPromise: null,
 };
@@ -67,6 +99,13 @@ function fmtUsdDetail(units) {
   return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} tUSD8`;
 }
 
+function fmtShortNum(units) {
+  return Number(ethers.formatUnits(BigInt(units), 6)).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 function explorerAddress(addr) {
   return `${state.config.explorerUrl}/address/${addr}`;
 }
@@ -75,11 +114,19 @@ function explorerTx(hash) {
   return `${state.config.explorerUrl}/tx/${hash}`;
 }
 
+async function copyText(value, label = "Value") {
+  if (!value || value === "—") return;
+  try {
+    await navigator.clipboard.writeText(value);
+    showToast("info", `${label} copied to clipboard.`);
+  } catch {
+    showToast("warning", `Could not access clipboard for ${label}.`);
+  }
+}
+
 /* ==========================================================================
    Theme Management (Auto/Device default + persisted Auto / Light / Dark)
    ========================================================================== */
-const THEME_STORAGE_KEY = "wardgate_theme_v2";
-
 function readSavedTheme() {
   try {
     const ls = localStorage.getItem(THEME_STORAGE_KEY);
@@ -148,9 +195,7 @@ function applyThemePreference(pref, { persist = true } = {}) {
   } else {
     document.documentElement.removeAttribute("data-theme");
   }
-  if (persist) {
-    writeSavedTheme(normalized);
-  }
+  if (persist) writeSavedTheme(normalized);
   syncThemeUi();
 }
 
@@ -181,7 +226,7 @@ function initTheme() {
 
 /* ==========================================================================
    Toast Notifications (Bottom-right desktop · bottom-center mobile)
-   Auto-dismiss 4s · Hover pauses · Errors persist until dismissed
+   Auto-dismiss 4s · Hover/focus pauses · Errors persist until dismissed
    ========================================================================== */
 const TOAST_AUTO_MS = 4000;
 const activeToasts = [];
@@ -244,6 +289,15 @@ function showToast(kind, message, txHash = null, titleOverride = null) {
     content.appendChild(link);
   }
 
+  const record = {
+    el: toastEl,
+    remainingMs: TOAST_AUTO_MS,
+    startedAt: performance.now(),
+    timerId: null,
+    paused: false,
+    closing: false,
+  };
+
   const closeBtn = createButton({
     variant: "tertiary",
     icon: "x",
@@ -254,18 +308,8 @@ function showToast(kind, message, txHash = null, titleOverride = null) {
 
   toastEl.append(iconWrap, content, closeBtn);
   region.appendChild(toastEl);
-
-  const record = {
-    el: toastEl,
-    remainingMs: TOAST_AUTO_MS,
-    startedAt: performance.now(),
-    timerId: null,
-    paused: false,
-    closing: false,
-  };
   activeToasts.push(record);
 
-  // Errors stay until explicitly dismissed (Section 6)
   if (tone !== "danger") {
     const schedule = () => {
       clearTimeout(record.timerId);
@@ -297,52 +341,293 @@ function showToast(kind, message, txHash = null, titleOverride = null) {
 }
 
 /* ==========================================================================
-   Accessible Modal Helpers (Focus Trap, Esc Close, Return Focus)
+   Form Validation & :user-invalid ARIA Sync (validate-input-after-interaction)
    ========================================================================== */
-function openAccessibleModal(dialogEl, triggerEl = document.activeElement) {
-  state.modalTriggerEl = triggerEl instanceof HTMLElement ? triggerEl : null;
-  dialogEl.showModal();
+function initFormValidationSync() {
+  const announcer = $("a11y-announcer");
+  const supportsNative = CSS.supports?.("selector(:user-invalid)") ?? false;
+  const dirtyState = new WeakMap();
+  const flagged = new WeakSet();
+  const announced = new WeakSet();
+  let timer;
+  let lastField;
+
+  const linkError = (el, shown) => {
+    const errorId = el.dataset?.error;
+    if (!errorId) return;
+    const ids = (el.getAttribute("aria-describedby") || "")
+      .split(/\s+/)
+      .filter((id) => id && id !== errorId);
+    if (shown) ids.push(errorId);
+    if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+    else el.removeAttribute("aria-describedby");
+  };
+
+  const syncAria = (el, shouldAnnounce = false) => {
+    if (!el?.matches?.("input, select, textarea")) return;
+    const invalid = supportsNative
+      ? el.matches(":user-invalid")
+      : el.classList.contains("user-invalid-fallback");
+
+    if (invalid) {
+      el.setAttribute("aria-invalid", "true");
+      linkError(el, true);
+      flagged.add(el);
+      if (shouldAnnounce && !announced.has(el) && el.dataset?.error) {
+        announced.add(el);
+        const errNode = document.getElementById(el.dataset.error);
+        if (errNode && announcer) {
+          clearTimeout(timer);
+          announcer.textContent = "";
+          lastField = el;
+          timer = setTimeout(() => {
+            announcer.textContent = errNode.textContent.trim();
+          }, 450);
+        }
+      }
+    } else if (flagged.has(el) || el.getAttribute("aria-invalid") !== "true") {
+      el.setAttribute("aria-invalid", "false");
+      linkError(el, false);
+      flagged.delete(el);
+      announced.delete(el);
+      if (lastField === el && announcer) {
+        clearTimeout(timer);
+        announcer.textContent = "";
+      }
+    }
+  };
+
+  document.querySelectorAll("input, select, textarea").forEach((el) => {
+    if (!el.hasAttribute("aria-invalid")) el.setAttribute("aria-invalid", "false");
+  });
+
+  const updateFallback = (el) => {
+    if (supportsNative || !el?.checkValidity) return;
+    const ok = el.validity.valid;
+    el.classList.toggle("user-invalid-fallback", !ok);
+  };
+
+  document.addEventListener(
+    "blur",
+    (e) => {
+      const el = e.target;
+      if (!supportsNative && el?.matches?.("input, select, textarea")) {
+        const st = dirtyState.get(el) || { interacted: false, blurred: false };
+        st.blurred = true;
+        dirtyState.set(el, st);
+        if (st.interacted) updateFallback(el);
+      }
+      syncAria(el, true);
+    },
+    true
+  );
+
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!supportsNative && el?.matches?.("input, select, textarea")) {
+      const st = dirtyState.get(el) || { interacted: false, blurred: false };
+      st.interacted = true;
+      dirtyState.set(el, st);
+      if (st.blurred) updateFallback(el);
+    }
+    if (el?.hasAttribute?.("aria-invalid")) syncAria(el);
+  });
+
+  document.addEventListener(
+    "change",
+    (e) => {
+      const el = e.target;
+      if (!supportsNative && el?.matches?.("input, select, textarea")) {
+        const st = dirtyState.get(el) || { interacted: false, blurred: false };
+        st.interacted = true;
+        dirtyState.set(el, st);
+        if (st.blurred) updateFallback(el);
+      }
+      syncAria(el, true);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "invalid",
+    (e) => {
+      const el = e.target;
+      if (!supportsNative && el?.classList) {
+        dirtyState.set(el, { interacted: true, blurred: true });
+        el.classList.add("user-invalid-fallback");
+      }
+      announced.add(el);
+      syncAria(el);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "reset",
+    (e) => {
+      const form = e.target;
+      setTimeout(() => {
+        for (const el of form.elements || []) {
+          dirtyState.delete(el);
+          el.classList?.remove("user-invalid-fallback");
+          syncAria(el);
+        }
+      });
+    },
+    true
+  );
+}
+
+function validateFormWithFocus(form) {
+  if (form.checkValidity()) return true;
+  const firstInvalid = form.querySelector(":invalid");
+  if (firstInvalid) {
+    firstInvalid.focus();
+  }
+  return false;
+}
+
+/* ==========================================================================
+   Native Modal Dialog Helpers (per modern-web-guidance dialog guide)
+   ========================================================================== */
+function openAccessibleModal(dialogEl) {
+  if (!dialogEl) return;
+  if (!dialogEl.open) dialogEl.showModal();
   if (dialogEl.id === "wallet-connect-dialog") {
     dialogEl.focus();
-    return;
   }
-  const focusable = dialogEl.querySelector("input:not([disabled]), button:not([disabled])");
-  if (focusable) focusable.focus();
 }
 
 function closeAccessibleModal(dialogEl) {
+  if (!dialogEl) return;
   if (dialogEl.open) dialogEl.close();
-  if (dialogEl?.id === "wallet-connect-dialog" && state.walletConnectPromise) {
-    const pending = state.walletConnectPromise;
-    state.walletConnectPromise = null;
-    pending.reject(Object.assign(new Error("Wallet connection cancelled."), { code: 4001 }));
-  }
-  if (state.modalTriggerEl?.isConnected) {
-    state.modalTriggerEl.focus();
-  }
-  state.modalTriggerEl = null;
 }
 
-function attachFocusTrap(dialogEl) {
-  dialogEl.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeAccessibleModal(dialogEl);
-      return;
+function initDialogLightDismissFallback() {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
+}
+
+/* ==========================================================================
+   SIWE Session Persistence & Authenticated API Fetch
+   ========================================================================== */
+function loadStoredSiwe() {
+  try {
+    const raw = sessionStorage.getItem(SIWE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed?.token && parsed?.address) {
+      state.siweToken = parsed.token;
+      state.siweAddress = parsed.address;
+      state.siweAuthenticated = true;
     }
-    if (e.key !== "Tab") return;
-    const focusables = [...dialogEl.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
+  } catch {}
+}
+
+function saveStoredSiwe(token, address) {
+  state.siweToken = token;
+  state.siweAddress = address;
+  state.siweAuthenticated = Boolean(token && address);
+  try {
+    if (state.siweAuthenticated) {
+      sessionStorage.setItem(SIWE_STORAGE_KEY, JSON.stringify({ token, address }));
+    } else {
+      sessionStorage.removeItem(SIWE_STORAGE_KEY);
     }
+  } catch {}
+  updateSiweUi();
+}
+
+function isSiweMatchingWallet() {
+  const account = state.walletState?.account;
+  return Boolean(
+    state.siweAuthenticated &&
+      account &&
+      state.siweAddress &&
+      account.toLowerCase() === state.siweAddress.toLowerCase()
+  );
+}
+
+function updateSiweUi() {
+  const slot = $("siwe-status-slot");
+  const btn = $("btn-siwe-signin");
+  if (!slot || !btn) return;
+
+  const activeMatch = isSiweMatchingWallet();
+  slot.replaceChildren(createBadge(activeMatch ? "Signed in" : "Not signed in", activeMatch ? "success" : "neutral"));
+  btn.textContent = activeMatch ? "Sign out" : "Sign in (gasless)";
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (state.siweToken) {
+    headers.set("X-WardGate-Session", state.siweToken);
+  }
+  if (options.body && typeof options.body === "object" && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  const resp = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers,
+    body:
+      options.body && typeof options.body === "object" && !(options.body instanceof FormData)
+        ? JSON.stringify(options.body)
+        : options.body,
   });
+  const json = await resp.json().catch(() => ({}));
+  return { status: resp.status, ok: resp.ok, json };
+}
+
+async function ensureSiweAuthenticated() {
+  const signer = await requireSigner();
+  const ws = state.wallet.getState();
+  if (isSiweMatchingWallet()) return true;
+
+  const nonceRes = await apiFetch(`/api/auth?action=nonce&address=${encodeURIComponent(ws.account)}`);
+  if (!nonceRes.ok || !nonceRes.json.message) {
+    throw new Error(nonceRes.json?.error || "Failed to generate SIWE challenge.");
+  }
+
+  showToast("info", "Sign the gasless EIP-4361 message in your wallet to enable MCP cloud sync.");
+  const signature = await signer.signMessage(nonceRes.json.message);
+
+  const verifyRes = await apiFetch("/api/auth", {
+    method: "POST",
+    body: {
+      action: "verify",
+      message: nonceRes.json.message,
+      signature,
+    },
+  });
+
+  if (!verifyRes.ok || !verifyRes.json.ok) {
+    throw new Error(verifyRes.json?.error || "SIWE signature verification failed.");
+  }
+
+  saveStoredSiwe(verifyRes.json.sessionToken, verifyRes.json.address);
+  return true;
+}
+
+async function logoutSiwe() {
+  await apiFetch("/api/auth", { method: "POST", body: { action: "logout" } }).catch(() => {});
+  saveStoredSiwe(null, null);
+  state.pairedAgents = [];
+  state.offchainPayments = [];
+  state.offchainByQId.clear();
+  renderMcpAgentsTable();
 }
 
 /* ==========================================================================
@@ -365,6 +650,7 @@ function switchView(viewName) {
 
   $("topbar-title").textContent = VIEW_META[viewName].title;
   $("lab-lead").hidden = viewName !== "agent";
+  $("vault-context-strip").hidden = !VIEW_META[viewName].showVaultStrip;
   $("vault-summary-card").hidden = !VIEW_META[viewName].showSummary;
   closeAllPopovers();
   window.scrollTo({ top: 0, behavior: "instant" });
@@ -383,15 +669,32 @@ function switchPolicyTab(tabName) {
 }
 
 /* ==========================================================================
-   Contract Helpers
+   Smart Contract Helpers (Factory, Vault V2, Registry V2, tUSD8, Multicall3)
    ========================================================================== */
-function getReadContracts() {
+function isV2RegistryAvailable() {
+  return Boolean(state.config?.registryV2Address && ethers.isAddress(state.config.registryV2Address));
+}
+
+function getReadContracts(vaultOverride = state.activeVaultAddress) {
   const p = state.rpcProvider;
-  return {
-    vault: new ethers.Contract(state.config.vaultAddress, WARDGATE_VAULT_ABI, p),
-    registry: new ethers.Contract(state.config.registryAddress, ERC8004_REGISTRY_ABI, p),
-    tusd8: new ethers.Contract(state.config.tusd8Address, ERC20_ABI, p),
-  };
+  const factory = ethers.isAddress(state.config.vaultFactoryAddress)
+    ? new ethers.Contract(state.config.vaultFactoryAddress, WARDGATE_FACTORY_ABI, p)
+    : null;
+  const vault =
+    vaultOverride && ethers.isAddress(vaultOverride)
+      ? new ethers.Contract(vaultOverride, WARDGATE_VAULT_V2_ABI, p)
+      : null;
+  const registry = isV2RegistryAvailable()
+    ? new ethers.Contract(state.config.registryV2Address, ERC8004_REGISTRY_V2_ABI, p)
+    : ethers.isAddress(state.config.registryAddress)
+      ? new ethers.Contract(state.config.registryAddress, ERC8004_REGISTRY_ABI, p)
+      : null;
+  const tusd8 = new ethers.Contract(state.config.tusd8Address, ERC20_ABI, p);
+  const multicall = ethers.isAddress(state.config.multicall3Address)
+    ? new ethers.Contract(state.config.multicall3Address, MULTICALL3_ABI, p)
+    : null;
+
+  return { factory, vault, registry, tusd8, multicall };
 }
 
 async function requireSigner() {
@@ -404,119 +707,37 @@ async function requireSigner() {
   }
   const updated = state.wallet.getState();
   if (!updated.signer) {
-    throw new Error("Connect a Web3 wallet on QDay Aevum Testnet (Chain 44005).");
+    throw new Error("Connect a desktop Web3 wallet on QDay Aevum Testnet (Chain 44005).");
   }
   return updated.signer;
 }
 
-function getWriteContracts(signer) {
-  return {
-    vault: new ethers.Contract(state.config.vaultAddress, WARDGATE_VAULT_ABI, signer),
-    registry: new ethers.Contract(state.config.registryAddress, ERC8004_REGISTRY_ABI, signer),
-    tusd8: new ethers.Contract(state.config.tusd8Address, ERC20_ABI, signer),
-  };
+function requireActiveVaultAddress() {
+  if (!state.activeVaultAddress || !ethers.isAddress(state.activeVaultAddress)) {
+    throw new Error("Create or select your personal WardGate smart vault first.");
+  }
+  return state.activeVaultAddress;
+}
+
+function getWriteContracts(signer, vaultAddr = state.activeVaultAddress) {
+  const factory = ethers.isAddress(state.config.vaultFactoryAddress)
+    ? new ethers.Contract(state.config.vaultFactoryAddress, WARDGATE_FACTORY_ABI, signer)
+    : null;
+  const vault =
+    vaultAddr && ethers.isAddress(vaultAddr)
+      ? new ethers.Contract(vaultAddr, WARDGATE_VAULT_V2_ABI, signer)
+      : null;
+  const registry = isV2RegistryAvailable()
+    ? new ethers.Contract(state.config.registryV2Address, ERC8004_REGISTRY_V2_ABI, signer)
+    : ethers.isAddress(state.config.registryAddress)
+      ? new ethers.Contract(state.config.registryAddress, ERC8004_REGISTRY_ABI, signer)
+      : null;
+  const tusd8 = new ethers.Contract(state.config.tusd8Address, ERC20_ABI, signer);
+  return { factory, vault, registry, tusd8 };
 }
 
 /* ==========================================================================
-   Agent Lab — 6-Check Inspection Stepper & Raw Payload
-   ========================================================================== */
-function buildFirewallSteps(mode, result) {
-  const base = [
-    { key: "session", label: "Session active", state: "skipped", detail: "" },
-    { key: "cooldown", label: "Cooldown", state: "skipped", detail: "" },
-    { key: "perTx", label: "Per-tx cap", state: "skipped", detail: "" },
-    { key: "daily", label: "Daily cap", state: "skipped", detail: "" },
-    { key: "intent", label: "Intent hash", state: "skipped", detail: "" },
-    { key: "reputation", label: "Reputation", state: "skipped", detail: "" },
-  ];
-
-  if (mode === "running") {
-    base[0].state = "active";
-    base[0].detail = "Submitting live transaction to QDay Aevum…";
-    return base;
-  }
-
-  if (mode === "executed") {
-    for (const s of base) s.state = "pass";
-    base[0].detail = "Signer active and within expiry";
-    base[1].detail = "Cooldown elapsed";
-    base[2].detail = "Within single-payment limit";
-    base[3].detail = "Within rolling 24h cap";
-    base[4].detail = "Single-use commitment verified";
-    base[5].detail = "Counterparty meets trust floor";
-    return base;
-  }
-
-  if (mode === "quarantined") {
-    for (let i = 0; i < 5; i++) base[i].state = "pass";
-    base[5].state = "hold";
-    const score = result?.quarantine?.recipientScore ?? "—";
-    const min = result?.quarantine?.minRequiredScore ?? state.policyMinScore;
-    base[5].detail = `Score ${score}/100 is below minimum ${min} — held for review`;
-    return base;
-  }
-
-  const code = result?.error?.code || "";
-  const failIndexMap = {
-    SessionInactiveOrExpired: 0,
-    CooldownActive: 1,
-    ExceedsPerTxCap: 2,
-    ExceedsDailyCap: 3,
-    IntentMismatch: 4,
-    InsufficientVaultBalance: 4,
-  };
-  const failIdx = failIndexMap[code] ?? 4;
-  for (let i = 0; i < failIdx; i++) base[i].state = "pass";
-  base[failIdx].state = "fail";
-  base[failIdx].detail = result?.error?.title || "Blocked on-chain";
-  return base;
-}
-
-function renderInspectionEmpty() {
-  $("inspection-empty").replaceChildren(
-    createEmptyState({
-      icon: "activity",
-      title: "Run a scenario to see the trace",
-      description: "Select any scenario on the left to inspect all six on-chain firewall checks.",
-    })
-  );
-  $("inspection-empty").hidden = false;
-  $("inspection-body").hidden = true;
-  $("btn-clear-trace").hidden = true;
-}
-
-function renderInspectionTrace({ mode, tone, title, detail, payloadObj, txHash = null }) {
-  state.lastTracePayload = payloadObj;
-  $("inspection-empty").hidden = true;
-  $("inspection-body").hidden = false;
-  $("btn-clear-trace").hidden = false;
-
-  const steps = buildFirewallSteps(mode, payloadObj);
-  $("inspection-stepper").replaceChildren(createFirewallStepper(steps));
-
-  let actionEl = null;
-  if (txHash && state.config?.explorerUrl) {
-    actionEl = createAddressChip(txHash, {
-      explorerUrl: explorerTx(txHash),
-      label: "transaction hash",
-      onCopy: () => showToast("info", "Transaction hash copied to clipboard."),
-    });
-  }
-
-  $("inspection-result").replaceChildren(
-    createCallout({
-      tone: tone || "info",
-      title,
-      body: detail,
-      actionEl,
-    })
-  );
-
-  renderSyntaxJson($("agent-trace-json"), payloadObj || {});
-}
-
-/* ==========================================================================
-   Wallet UI & Dropdown Sync
+   Popovers & Wallet UI (RainbowKit-style EIP-6963 Desktop Modal)
    ========================================================================== */
 function closeMenuPopovers() {
   document.querySelectorAll(".wg-menu-popover").forEach((p) => (p.hidden = true));
@@ -545,10 +766,12 @@ function positionFloatingPopover(anchorEl, popoverEl) {
 }
 
 function closeAllPopovers() {
-  $("net-popover").hidden = true;
-  $("btn-net-status").setAttribute("aria-expanded", "false");
-  $("wallet-dropdown").hidden = true;
-  $("btn-wallet-chip").setAttribute("aria-expanded", "false");
+  const netPop = $("net-popover");
+  if (netPop) netPop.hidden = true;
+  $("btn-net-status")?.setAttribute("aria-expanded", "false");
+  const walletDd = $("wallet-dropdown");
+  if (walletDd) walletDd.hidden = true;
+  $("btn-wallet-chip")?.setAttribute("aria-expanded", "false");
   closeMenuPopovers();
 }
 
@@ -568,6 +791,7 @@ function updateWalletUi(ws) {
     $("sum-wallet-bal").textContent = "Not connected";
     $("sum-wallet-bal").classList.add("is-muted");
     $("sum-wallet-sub").textContent = "Read-only mode";
+    updateSiweUi();
     return;
   }
 
@@ -590,9 +814,11 @@ function updateWalletUi(ws) {
   const walletSuffix = ws.walletName ? ` · ${ws.walletName}` : "";
   const roleLabel = !ws.isCorrectNetwork
     ? `Wrong network (Chain ${ws.chainId})${walletSuffix}`
-    : isOwner
-      ? `Vault owner${walletSuffix}`
-      : `Connected (non-owner)${walletSuffix}`;
+    : state.activeVaultAddress
+      ? isOwner
+        ? `Vault owner${walletSuffix}`
+        : `Connected (non-owner)${walletSuffix}`
+      : `No vault yet${walletSuffix}`;
   $("wallet-dropdown-role").textContent = roleLabel;
 
   $("wallet-dropdown-chip-slot").replaceChildren(
@@ -602,11 +828,9 @@ function updateWalletUi(ws) {
       onCopy: () => showToast("info", "Wallet address copied to clipboard."),
     })
   );
+  updateSiweUi();
 }
 
-/* ==========================================================================
-   RainbowKit-Style Desktop Wallet Connect Modal (EIP-6963 · No WalletConnect)
-   ========================================================================== */
 function renderWalletStage(mode, walletEntry = null, errorMessage = "") {
   const root = $("wallet-modal-stage");
   if (!root) return;
@@ -737,7 +961,6 @@ function renderWalletStage(mode, walletEntry = null, errorMessage = "") {
     return;
   }
 
-  // Default "What is a wallet?" overview pane
   const wrap = document.createElement("div");
   wrap.className = "wg-wallet-stage wg-wallet-stage--left";
 
@@ -751,8 +974,8 @@ function renderWalletStage(mode, walletEntry = null, errorMessage = "") {
   const featureData = [
     {
       icon: "shieldCheck",
-      title: "Owner-signed vault rules",
-      desc: "Deposit tUSD8, update spending limits, and approve held payments directly from your desktop browser extension.",
+      title: "Dedicated personal smart vault",
+      desc: "Deploy your own isolated EIP-1167 vault, set rolling spending limits, and pair MCP AI agents directly from your extension.",
     },
     {
       icon: "lock",
@@ -904,14 +1127,14 @@ function renderWalletModalList() {
   container.replaceChildren(frag);
 }
 
-function openWalletConnectModal({ triggerEl = document.activeElement, awaitConnection = false } = {}) {
+function openWalletConnectModal({ awaitConnection = false } = {}) {
   closeAllPopovers();
   state.walletModalSelectedId = null;
   renderWalletModalList();
   renderWalletStage("intro");
 
   const dlg = $("wallet-connect-dialog");
-  openAccessibleModal(dlg, triggerEl);
+  openAccessibleModal(dlg);
 
   if (!awaitConnection) return Promise.resolve(null);
 
@@ -921,35 +1144,220 @@ function openWalletConnectModal({ triggerEl = document.activeElement, awaitConne
 }
 
 /* ==========================================================================
-   Live On-Chain State Sync
+   Multi-User Vault Discovery, Payment Modes & Window Meters
    ========================================================================== */
-function updatePolicyPreviewAndDirtyState() {
-  const maxTx = $("input-max-per-tx").value.trim() || "0";
-  const daily = $("input-daily-cap").value.trim() || "0";
-  const cd = $("input-cooldown").value.trim() || "0";
-  const days = $("input-expiry-days").value.trim() || "30";
+function updatePaymentModeUi(modeNum) {
+  state.paymentMode = Number(modeNum);
+  const isManual = state.paymentMode === 1;
 
-  const maxNum = Number(maxTx);
-  const dailyNum = Number(daily);
-  const crossInvalid = !Number.isNaN(maxNum) && !Number.isNaN(dailyNum) && maxNum > dailyNum;
-  $("field-max-per-tx").classList.toggle("has-error", crossInvalid);
-  $("field-daily-cap").classList.toggle("has-error", crossInvalid);
+  $("active-vault-mode-slot")?.replaceChildren(
+    createBadge(isManual ? "Manual approval" : "Automatic mode", isManual ? "warning" : "success")
+  );
+  $("badge-mode-auto-slot")?.replaceChildren(createBadge(!isManual ? "Active" : "Inactive", !isManual ? "success" : "neutral"));
+  $("badge-mode-manual-slot")?.replaceChildren(createBadge(isManual ? "Active" : "Inactive", isManual ? "warning" : "neutral"));
 
-  const fmtAmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "0.00");
-  $("policy-live-preview").textContent =
-    `Agent can spend up to ${fmtAmt(maxNum)} tUSD8 per payment, ${fmtAmt(dailyNum)} tUSD8 per day, one payment every ${cd}s, for ${days} days.`;
+  const autoCard = $("mode-card-auto");
+  const manualCard = $("mode-card-manual");
+  autoCard?.classList.toggle("is-selected", !isManual);
+  manualCard?.classList.toggle("is-selected-warning", isManual);
 
-  const currentSnapshot = JSON.stringify({
-    key: $("input-session-key").value.trim(),
-    maxPerTx: $("input-max-per-tx").value.trim(),
-    dailyCap: $("input-daily-cap").value.trim(),
-    cooldown: $("input-cooldown").value.trim(),
-    minRep: $("input-min-rep").value.trim(),
-    expiryDays: $("input-expiry-days").value.trim(),
+  const autoBtn = $("btn-set-mode-auto");
+  const manualBtn = $("btn-set-mode-manual");
+  if (autoBtn) {
+    autoBtn.disabled = !isManual;
+    autoBtn.textContent = !isManual ? "Automatic mode active" : "Activate automatic mode";
+  }
+  if (manualBtn) {
+    manualBtn.disabled = isManual;
+    manualBtn.textContent = isManual ? "Manual approval active" : "Activate manual approval mode";
+  }
+}
+
+function updateWindowMeter(fillId, textId, spentUnits, capUnits) {
+  const fill = $(fillId);
+  const text = $(textId);
+  if (!fill || !text) return;
+  const spent = BigInt(spentUnits || 0);
+  const cap = BigInt(capUnits || 0);
+
+  if (cap === 0n) {
+    fill.style.inlineSize = "0%";
+    fill.classList.remove("is-warning", "is-danger");
+    text.textContent = `${fmtShortNum(spent)} / ∞`;
+    return;
+  }
+
+  const pct = Math.min(100, Number((spent * 100n) / cap));
+  fill.style.inlineSize = `${pct}%`;
+  fill.classList.toggle("is-warning", pct >= 80 && pct < 95);
+  fill.classList.toggle("is-danger", pct >= 95);
+  text.textContent = `${fmtShortNum(spent)} / ${fmtShortNum(cap)}`;
+}
+
+function resetVaultKpisForNoVault() {
+  state.vaultOwner = null;
+  state.sessionKeys = [];
+  state.selectedSessionKey = null;
+
+  $("sum-vault-avail").textContent = "— tUSD8";
+  $("sum-vault-total").textContent = "Total — tUSD8";
+  $("sum-escrow-reserved").textContent = "— tUSD8";
+  $("sum-escrow-count").textContent = "0 pending";
+
+  $("liq-bar-avail").style.inlineSize = "100%";
+  $("liq-bar-locked").style.inlineSize = "0%";
+  $("liq-legend-avail").textContent = "Available: — tUSD8";
+  $("liq-legend-locked").textContent = "Held for review: — tUSD8";
+
+  ["nav-quarantine-count", "mobile-quarantine-count"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = "0";
+    el.classList.add("is-zero");
   });
 
-  const changed = state.loadedPolicySnapshot !== null && currentSnapshot !== state.loadedPolicySnapshot;
-  $("btn-save-policy").disabled = !changed || crossInvalid;
+  $("quarantine-summary-line").textContent = state.walletState?.connected
+    ? "Deploy your personal WardGate smart vault to manage held payments."
+    : "Connect a wallet and select a vault to view held payments.";
+
+  $("sum-session-badge-slot").replaceChildren(createBadge("No session", "neutral"));
+  $("session-alert-banner").hidden = true;
+  ["meter-fill-day", "meter-fill-week", "meter-fill-month"].forEach((id) => {
+    const el = $(id);
+    if (el) el.style.inlineSize = "0%";
+  });
+  $("meter-text-day").textContent = "— / —";
+  $("meter-text-week").textContent = "— / —";
+  $("meter-text-month").textContent = "— / —";
+  $("sum-allowance-sub").textContent = "Max/tx — · Cooldown —";
+
+  $("quarantine-loading").hidden = true;
+  $("quarantine-table-wrap").hidden = true;
+  $("quarantine-error").hidden = true;
+  $("quarantine-empty").replaceChildren(
+    createEmptyState({
+      icon: "shieldCheck",
+      title: state.walletState?.connected ? "No personal smart vault yet" : "Wallet not connected",
+      description: state.walletState?.connected
+        ? "Deploy your isolated EIP-1167 smart vault from the Vault bar to start managing agent payments."
+        : "Connect your desktop Web3 wallet to inspect pending approvals for your vault.",
+      action: state.walletState?.connected
+        ? { label: "Open Vault & Policy", variant: "secondary", onClick: () => switchView("policy") }
+        : { label: "Connect wallet", variant: "primary", onClick: () => openWalletConnectModal() },
+    })
+  );
+  $("quarantine-empty").hidden = false;
+
+  renderMcpAgentsTable();
+}
+
+async function discoverUserVaults() {
+  const ws = state.walletState;
+  const disconnectedRow = $("vault-state-disconnected");
+  const onboardingRow = $("vault-state-onboarding");
+  const activeRow = $("vault-state-active");
+
+  if (!ws?.connected) {
+    disconnectedRow.hidden = false;
+    onboardingRow.hidden = true;
+    activeRow.hidden = true;
+    state.userVaults = [];
+    state.activeVaultAddress = null;
+    state.audit?.setVaultAddress(null);
+    resetVaultKpisForNoVault();
+    return;
+  }
+
+  const { factory } = getReadContracts(null);
+  if (!factory) {
+    disconnectedRow.hidden = true;
+    onboardingRow.hidden = false;
+    activeRow.hidden = true;
+    $("onboarding-owner-addr").textContent = shortHash(ws.account);
+    $("predicted-vault-addr").textContent = "Awaiting WardGateVaultFactory deployment";
+    $("btn-create-vault").disabled = true;
+    state.userVaults = [];
+    state.activeVaultAddress = null;
+    state.audit?.setVaultAddress(null);
+    resetVaultKpisForNoVault();
+    return;
+  }
+
+  $("btn-create-vault").disabled = false;
+
+  const [rawVaults, primary, predictedFirst] = await Promise.all([
+    factory.getVaultsByOwner(ws.account),
+    factory.primaryVault(ws.account),
+    factory.predictVaultAddress(ws.account, 0),
+  ]);
+
+  const vaults = Array.from(rawVaults || []).map((v) => ethers.getAddress(v));
+  state.userVaults = vaults;
+
+  if (vaults.length === 0) {
+    disconnectedRow.hidden = true;
+    onboardingRow.hidden = false;
+    activeRow.hidden = true;
+    $("predicted-vault-addr").textContent = predictedFirst;
+    $("onboarding-owner-addr").textContent = shortHash(ws.account);
+    state.activeVaultAddress = null;
+    state.audit?.setVaultAddress(null);
+    resetVaultKpisForNoVault();
+    return;
+  }
+
+  disconnectedRow.hidden = true;
+  onboardingRow.hidden = true;
+  activeRow.hidden = false;
+
+  if (!state.activeVaultAddress || !vaults.includes(state.activeVaultAddress)) {
+    const preferred =
+      primary && primary !== ethers.ZeroAddress && vaults.includes(ethers.getAddress(primary))
+        ? ethers.getAddress(primary)
+        : vaults[0];
+    state.activeVaultAddress = preferred;
+    state.selectedSessionKey = null;
+  }
+
+  const selectEl = $("select-user-vault");
+  selectEl.textContent = "";
+  vaults.forEach((vAddr, idx) => {
+    const opt = document.createElement("option");
+    opt.value = vAddr;
+    opt.textContent = `Vault #${idx + 1} · ${shortHash(vAddr)}`;
+    if (vAddr === state.activeVaultAddress) opt.selected = true;
+    selectEl.appendChild(opt);
+  });
+
+  $("link-active-vault-explorer").href = explorerAddress(state.activeVaultAddress);
+  state.audit?.setVaultAddress(state.activeVaultAddress);
+}
+
+function syncSessionSelectDropdown(keys) {
+  const sel = $("select-existing-session");
+  if (!sel) return;
+  const prevValue = sel.value;
+  sel.textContent = "";
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "";
+  defaultOpt.textContent = "— Custom / new session key —";
+  sel.appendChild(defaultOpt);
+
+  for (const k of keys) {
+    const opt = document.createElement("option");
+    opt.value = k;
+    const matchedAgent = state.pairedAgents.find(
+      (a) => a.sessionKeyAddress?.toLowerCase() === k.toLowerCase()
+    );
+    opt.textContent = matchedAgent ? `${matchedAgent.agentName} (${shortHash(k)})` : shortHash(k);
+    if (state.selectedSessionKey && k.toLowerCase() === state.selectedSessionKey.toLowerCase()) {
+      opt.selected = true;
+    } else if (prevValue && k.toLowerCase() === prevValue.toLowerCase()) {
+      opt.selected = true;
+    }
+    sel.appendChild(opt);
+  }
 }
 
 function syncAddressTick(inputId, tickId) {
@@ -959,63 +1367,258 @@ function syncAddressTick(inputId, tickId) {
   tick.hidden = !ethers.isAddress(input.value.trim());
 }
 
+function updatePolicyPreview() {
+  const maxTx = Number($("input-max-per-tx").value.trim() || 0);
+  const autoMax = Number($("input-auto-approve-max").value.trim() || 0);
+  const daily = Number($("input-daily-cap").value.trim() || 0);
+  const weekly = Number($("input-weekly-cap").value.trim() || 0);
+  const monthly = Number($("input-monthly-cap").value.trim() || 0);
+  const cd = $("input-cooldown").value.trim() || "0";
+  const days = $("input-expiry-days").value.trim() || "30";
+
+  const autoInvalid = Number.isFinite(autoMax) && Number.isFinite(maxTx) && autoMax > maxTx;
+  const dailyInvalid = daily > 0 && daily < maxTx;
+  const weeklyInvalid = weekly > 0 && daily > 0 && weekly < daily;
+  const monthlyInvalid = monthly > 0 && weekly > 0 && monthly < weekly;
+
+  $("field-auto-approve-max")?.classList.toggle("has-error", autoInvalid);
+  $("field-daily-cap")?.classList.toggle("has-error", dailyInvalid);
+  $("field-weekly-cap")?.classList.toggle("has-error", weeklyInvalid);
+  $("field-monthly-cap")?.classList.toggle("has-error", monthlyInvalid);
+
+  const fmtAmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "0.00");
+  const fmtCap = (n, label) => (n > 0 ? `${fmtAmt(n)}/${label}` : `unlimited/${label}`);
+
+  $("policy-live-preview").textContent =
+    `Agent can spend up to ${fmtAmt(maxTx)} tUSD8/tx (auto-approve ≤ ${fmtAmt(autoMax)} tUSD8), ${fmtCap(daily, "day")}, ${fmtCap(weekly, "week")}, ${fmtCap(monthly, "month")}, every ${cd}s for ${days} days.`;
+}
+
+function populatePolicyFormFromSession(sessionKey, sessionView) {
+  if (!sessionKey || !sessionView) return;
+  $("input-session-key").value = sessionKey;
+  syncAddressTick("input-session-key", "tick-session-key");
+  if (sessionView.maxPerTx > 0n) {
+    $("input-max-per-tx").value = ethers.formatUnits(sessionView.maxPerTx, 6);
+  }
+  if (sessionView.autoApproveMaxTx > 0n) {
+    $("input-auto-approve-max").value = ethers.formatUnits(sessionView.autoApproveMaxTx, 6);
+  }
+  $("input-daily-cap").value = ethers.formatUnits(sessionView.dailyCap, 6);
+  $("input-weekly-cap").value = ethers.formatUnits(sessionView.weeklyCap, 6);
+  $("input-monthly-cap").value = ethers.formatUnits(sessionView.monthlyCap, 6);
+  $("input-cooldown").value = String(sessionView.cooldownSeconds);
+  $("input-min-rep").value = String(sessionView.minReputationScore);
+  $("input-allowlist-only").checked = Boolean(sessionView.allowlistOnly);
+  $("input-require-intent").checked = Boolean(sessionView.requirePreApprovedIntent);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remDays = Math.max(1, Math.round((Number(sessionView.expiresAt) - nowSec) / 86400));
+  if (Number(sessionView.expiresAt) > nowSec && remDays <= 365) {
+    $("input-expiry-days").value = String(remDays);
+  }
+  updatePolicyPreview();
+}
+
+/* ==========================================================================
+   Batched Multicall3 Live On-Chain State Sync
+   ========================================================================== */
+async function fetchSnapshotViaMulticallOrDirect() {
+  const { vault, registry, tusd8, multicall } = getReadContracts();
+  const account = state.walletState?.account || null;
+  const trustedAddr = ethers.isAddress(state.config.trustedMerchantAddress)
+    ? state.config.trustedMerchantAddress
+    : null;
+  const untrustedAddr = ethers.isAddress(state.config.untrustedMerchantAddress)
+    ? state.config.untrustedMerchantAddress
+    : null;
+
+  const blockNumPromise = state.rpcProvider.getBlockNumber();
+
+  if (multicall) {
+    try {
+      const descriptors = [];
+      const addCall = (key, contract, method, args = []) => {
+        if (!contract) return;
+        descriptors.push({
+          key,
+          contract,
+          method,
+          target: contract.target,
+          allowFailure: true,
+          callData: contract.interface.encodeFunctionData(method, args),
+        });
+      };
+
+      if (vault) {
+        addCall("sessionKeys", vault, "getSessionKeys", []);
+        addCall("snapshot", vault, "getVaultSnapshot", [
+          state.selectedSessionKey && ethers.isAddress(state.selectedSessionKey)
+            ? state.selectedSessionKey
+            : ethers.ZeroAddress,
+        ]);
+        addCall("pendingIds", vault, "getPendingQuarantinePage", [0, 25]);
+      }
+      if (account) {
+        addCall("walletUsd", tusd8, "balanceOf", [account]);
+        addCall("walletGas", multicall, "getEthBalance", [account]);
+      }
+      if (registry && trustedAddr) {
+        addCall("trustedScore", registry, "getReputationScore", [trustedAddr]);
+      }
+      if (registry && untrustedAddr) {
+        addCall("untrustedScore", registry, "getReputationScore", [untrustedAddr]);
+      }
+
+      if (descriptors.length > 0) {
+        const [blockNum, rawResults] = await Promise.all([
+          blockNumPromise,
+          multicall.aggregate3.staticCall(
+            descriptors.map((d) => ({
+              target: d.target,
+              allowFailure: d.allowFailure,
+              callData: d.callData,
+            }))
+          ),
+        ]);
+
+        const decoded = { blockNum };
+        descriptors.forEach((d, idx) => {
+          const item = rawResults[idx];
+          if (item?.success && item.returnData && item.returnData !== "0x") {
+            const res = d.contract.interface.decodeFunctionResult(d.method, item.returnData);
+            decoded[d.key] = res.length === 1 ? res[0] : res;
+          }
+        });
+        return decoded;
+      }
+    } catch {
+      // Fallback to direct Promise.all if Multicall3 is unavailable on a local chain
+    }
+  }
+
+  const [
+    blockNum,
+    sessionKeys,
+    snapshot,
+    pendingIds,
+    walletUsd,
+    walletGas,
+    trustedScore,
+    untrustedScore,
+  ] = await Promise.all([
+    blockNumPromise,
+    vault ? vault.getSessionKeys() : [],
+    vault
+      ? vault.getVaultSnapshot(
+          state.selectedSessionKey && ethers.isAddress(state.selectedSessionKey)
+            ? state.selectedSessionKey
+            : ethers.ZeroAddress
+        )
+      : null,
+    vault ? vault.getPendingQuarantinePage(0, 25) : [],
+    account ? tusd8.balanceOf(account) : 0n,
+    account ? state.rpcProvider.getBalance(account) : 0n,
+    registry && trustedAddr ? registry.getReputationScore(trustedAddr) : null,
+    registry && untrustedAddr ? registry.getReputationScore(untrustedAddr) : null,
+  ]);
+
+  return {
+    blockNum,
+    sessionKeys,
+    snapshot,
+    pendingIds,
+    walletUsd,
+    walletGas,
+    trustedScore,
+    untrustedScore,
+  };
+}
+
 async function refreshLiveState() {
   if (!state.config || !state.rpcProvider) return;
 
   try {
-    const { vault, registry, tusd8 } = getReadContracts();
-    const agentAddr = state.config.agentSessionAddress;
+    await discoverUserVaults();
 
-    const [
-      blockNum,
-      vaultOwner,
-      vaultTotal,
-      vaultAvailable,
-      reservedQuarantine,
-      pendingIds,
-      sessionPolicy,
-      sessionStatus,
-      trustedScore,
-      untrustedScore,
-    ] = await Promise.all([
-      state.rpcProvider.getBlockNumber(),
-      vault.owner(),
-      vault.vaultBalance(),
-      vault.availableBalance(),
-      vault.reservedForQuarantine(),
-      vault.getPendingQuarantineIds(),
-      ethers.isAddress(agentAddr) ? vault.sessions(agentAddr) : null,
-      ethers.isAddress(agentAddr) ? vault.getSessionStatus(agentAddr) : null,
-      ethers.isAddress(state.config.trustedMerchantAddress)
-        ? registry.getReputationScore(state.config.trustedMerchantAddress)
-        : 0n,
-      ethers.isAddress(state.config.untrustedMerchantAddress)
-        ? registry.getReputationScore(state.config.untrustedMerchantAddress)
-        : 0n,
-    ]);
+    const data = await fetchSnapshotViaMulticallOrDirect();
+    if (data.blockNum !== undefined) {
+      $("live-block").textContent = `#${Number(data.blockNum).toLocaleString()}`;
+    }
 
-    state.vaultOwner = vaultOwner;
-    $("live-block").textContent = `#${blockNum.toLocaleString()}`;
+    if (data.trustedScore !== undefined && data.trustedScore !== null) {
+      $("trusted-score-inline").textContent = String(data.trustedScore);
+    }
+    if (data.untrustedScore !== undefined && data.untrustedScore !== null) {
+      $("untrusted-score-inline").textContent = String(data.untrustedScore);
+    }
 
-    // Summary Card (2-decimal summaries)
-    $("sum-vault-avail").textContent = fmtUsdSummary(vaultAvailable);
-    $("sum-vault-total").textContent = `Total ${fmtUsdSummary(vaultTotal)}`;
-    $("sum-escrow-reserved").textContent = fmtUsdSummary(reservedQuarantine);
-    $("sum-escrow-count").textContent = `${pendingIds.length} pending`;
+    const account = state.walletState?.account;
+    if (account && data.walletUsd !== undefined && data.walletGas !== undefined) {
+      const qdayFmt = `${Number(ethers.formatEther(data.walletGas)).toFixed(4)} tQDAY`;
+      $("sum-wallet-bal").textContent = fmtUsdSummary(data.walletUsd);
+      $("sum-wallet-bal").classList.remove("is-muted");
+      const isOwner = Boolean(state.vaultOwner && account.toLowerCase() === state.vaultOwner.toLowerCase());
+      const roleShort = state.activeVaultAddress ? (isOwner ? "Vault owner" : "Non-owner") : "No vault yet";
+      $("sum-wallet-sub").textContent = `${qdayFmt} gas · ${roleShort}`;
+      $("dropdown-bal-tusd8").textContent = fmtUsdDetail(data.walletUsd);
+      $("dropdown-bal-tqday").textContent = qdayFmt;
+    } else if (!account) {
+      $("sum-wallet-bal").textContent = "Not connected";
+      $("sum-wallet-bal").classList.add("is-muted");
+      $("sum-wallet-sub").textContent = "Read-only mode";
+      $("dropdown-bal-tusd8").textContent = "—";
+      $("dropdown-bal-tqday").textContent = "—";
+    }
 
-    // Liquidity stacked bar
-    const totalNum = Number(ethers.formatUnits(vaultTotal, 6));
-    const availNum = Number(ethers.formatUnits(vaultAvailable, 6));
-    const lockedNum = Number(ethers.formatUnits(reservedQuarantine, 6));
+    if (!state.activeVaultAddress || !data.snapshot) {
+      updateWalletUi(state.wallet.getState());
+      await updateIntentPreview();
+      return;
+    }
+
+    const keys = Array.from(data.sessionKeys || []).map((k) => ethers.getAddress(k));
+    state.sessionKeys = keys;
+
+    const snap = data.snapshot;
+    let sessionView = snap.session;
+
+    if (!state.selectedSessionKey && keys.length > 0) {
+      state.selectedSessionKey = keys[keys.length - 1];
+      const { vault } = getReadContracts();
+      sessionView = await vault.getSessionStatus(state.selectedSessionKey);
+      populatePolicyFormFromSession(state.selectedSessionKey, sessionView);
+    }
+
+    syncSessionSelectDropdown(keys);
+
+    state.vaultOwner = snap.vaultOwner;
+    updatePaymentModeUi(snap.paymentMode);
+    updateWalletUi(state.wallet.getState());
+
+    // Update wallet sub-line now that vaultOwner is known
+    if (account && data.walletGas !== undefined) {
+      const qdayFmt = `${Number(ethers.formatEther(data.walletGas)).toFixed(4)} tQDAY`;
+      const isOwner = Boolean(state.vaultOwner && account.toLowerCase() === state.vaultOwner.toLowerCase());
+      $("sum-wallet-sub").textContent = `${qdayFmt} gas · ${isOwner ? "Vault owner" : "Non-owner"}`;
+    }
+
+    // Summary Card + Stacked Liquidity Bar
+    $("sum-vault-avail").textContent = fmtUsdSummary(snap.vaultAvailable);
+    $("sum-vault-total").textContent = `Total ${fmtUsdSummary(snap.vaultTotal)}`;
+    $("sum-escrow-reserved").textContent = fmtUsdSummary(snap.reservedQuarantine);
+
+    const qCount = Number(snap.pendingQuarantineCount);
+    $("sum-escrow-count").textContent = `${qCount} pending`;
+
+    const totalNum = Number(ethers.formatUnits(snap.vaultTotal, 6));
+    const availNum = Number(ethers.formatUnits(snap.vaultAvailable, 6));
     const availPct = totalNum > 0 ? Math.max(0, Math.min(100, (availNum / totalNum) * 100)) : 100;
     const lockedPct = totalNum > 0 ? Math.max(0, 100 - availPct) : 0;
     $("liq-bar-avail").style.inlineSize = `${availPct}%`;
     $("liq-bar-locked").style.inlineSize = `${lockedPct}%`;
-    $("liq-legend-avail").textContent = `Available: ${fmtUsdSummary(vaultAvailable)}`;
-    $("liq-legend-locked").textContent = `Held for review: ${fmtUsdSummary(reservedQuarantine)}`;
+    $("liq-legend-avail").textContent = `Available: ${fmtUsdSummary(snap.vaultAvailable)}`;
+    $("liq-legend-locked").textContent = `Held for review: ${fmtUsdSummary(snap.reservedQuarantine)}`;
 
-    // Quarantine nav badges
-    const qCount = pendingIds.length;
     ["nav-quarantine-count", "mobile-quarantine-count"].forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -1024,19 +1627,15 @@ async function refreshLiveState() {
     });
     $("quarantine-summary-line").textContent =
       qCount === 0
-        ? "No payments currently held for review."
-        : `${qCount} ${qCount === 1 ? "payment" : "payments"} held, ${fmtUsdSummary(reservedQuarantine)} in escrow.`;
+        ? "No payments currently held for review on your active vault."
+        : `${qCount} ${qCount === 1 ? "payment" : "payments"} held, ${fmtUsdSummary(snap.reservedQuarantine)} reserved in escrow.`;
 
-    // Scenario scores
-    $("trusted-score-inline").textContent = String(trustedScore);
-    $("untrusted-score-inline").textContent = String(untrustedScore);
-
-    // Session policy & slim danger banner
-    if (sessionPolicy && sessionStatus) {
-      state.policyMinScore = Number(sessionPolicy.minReputationScore);
-      const isActive = Boolean(sessionStatus.activeNow);
+    // Multi-Window Session Status & Alert Banner
+    if (state.selectedSessionKey && sessionView && sessionView.maxPerTx > 0n) {
+      state.policyMinScore = Number(sessionView.minReputationScore);
+      const isActive = Boolean(sessionView.activeNow);
       const nowSec = Math.floor(Date.now() / 1000);
-      const isExpired = sessionPolicy.expiresAt > 0n && BigInt(nowSec) >= sessionPolicy.expiresAt;
+      const isExpired = sessionView.expiresAt > 0n && BigInt(nowSec) >= sessionView.expiresAt;
 
       $("sum-session-badge-slot").replaceChildren(
         createBadge(isActive ? "Active" : isExpired ? "Expired" : "Revoked", isActive ? "success" : "danger")
@@ -1045,67 +1644,45 @@ async function refreshLiveState() {
       $("session-alert-banner").hidden = isActive;
       if (!isActive) {
         $("session-alert-text").textContent = isExpired
-          ? "Agent session has expired. Autonomous payments are paused until a new session is configured."
-          : "Agent session is revoked. Autonomous payments are paused until a new session is configured.";
+          ? "Selected agent session has expired. Autonomous payments are paused until you save a new session."
+          : "Selected agent session is revoked. Autonomous payments are paused until you authorize a new session.";
       }
 
-      $("sum-allowance-left").textContent = fmtUsdSummary(sessionStatus.remainingToday);
-      const pct =
-        sessionPolicy.dailyCap > 0n
-          ? Math.min(100, Number((sessionStatus.effectiveSpentToday * 100n) / sessionPolicy.dailyCap))
-          : 0;
-      const capFill = $("sum-cap-fill");
-      capFill.style.inlineSize = `${pct}%`;
-      capFill.classList.toggle("is-warning", pct >= 80 && pct < 95);
-      capFill.classList.toggle("is-danger", pct >= 95);
+      updateWindowMeter("meter-fill-day", "meter-text-day", sessionView.effectiveSpentDay, sessionView.dailyCap);
+      updateWindowMeter("meter-fill-week", "meter-text-week", sessionView.effectiveSpentWeek, sessionView.weeklyCap);
+      updateWindowMeter("meter-fill-month", "meter-text-month", sessionView.effectiveSpentMonth, sessionView.monthlyCap);
 
-      const cooldownRem = Number(sessionStatus.cooldownRemaining);
+      const cooldownRem = Number(sessionView.cooldownRemaining);
       state.cooldownLeft = cooldownRem;
-      state.cooldownRule = Number(sessionPolicy.cooldownSeconds);
-      $("cooldown-policy-inline").textContent = String(sessionPolicy.cooldownSeconds);
+      state.cooldownRule = Number(sessionView.cooldownSeconds);
+      $("cooldown-policy-inline").textContent = String(sessionView.cooldownSeconds);
       $("sum-allowance-sub").textContent =
         cooldownRem > 0
-          ? `${fmtUsdSummary(sessionStatus.effectiveSpentToday)} used · ${cooldownRem}s cooldown`
-          : `${fmtUsdSummary(sessionStatus.effectiveSpentToday)} of ${fmtUsdSummary(sessionPolicy.dailyCap)} used`;
-
-      if (!state.policyLoadedOnce) {
-        state.policyLoadedOnce = true;
-        $("input-session-key").value = agentAddr;
-        $("input-max-per-tx").value = ethers.formatUnits(sessionPolicy.maxPerTx, 6);
-        $("input-daily-cap").value = ethers.formatUnits(sessionPolicy.dailyCap, 6);
-        $("input-cooldown").value = String(sessionPolicy.cooldownSeconds);
-        $("input-min-rep").value = String(sessionPolicy.minReputationScore);
-        syncAddressTick("input-session-key", "tick-session-key");
-        state.loadedPolicySnapshot = JSON.stringify({
-          key: $("input-session-key").value.trim(),
-          maxPerTx: $("input-max-per-tx").value.trim(),
-          dailyCap: $("input-daily-cap").value.trim(),
-          cooldown: $("input-cooldown").value.trim(),
-          minRep: $("input-min-rep").value.trim(),
-          expiryDays: $("input-expiry-days").value.trim(),
-        });
-        updatePolicyPreviewAndDirtyState();
-      }
+          ? `Max ${fmtShortNum(sessionView.maxPerTx)} tUSD8 · ${cooldownRem}s cooldown`
+          : `Max ${fmtShortNum(sessionView.maxPerTx)} tUSD8 · Ready (${sessionView.cooldownSeconds}s)`;
+    } else {
+      $("sum-session-badge-slot").replaceChildren(
+        createBadge(keys.length === 0 ? "No session" : "Select key", "neutral")
+      );
+      $("session-alert-banner").hidden = true;
+      ["meter-fill-day", "meter-fill-week", "meter-fill-month"].forEach((id) => {
+        const el = $(id);
+        if (el) el.style.inlineSize = "0%";
+      });
+      $("meter-text-day").textContent = "— / —";
+      $("meter-text-week").textContent = "— / —";
+      $("meter-text-month").textContent = "— / —";
+      $("sum-allowance-sub").textContent = "Pair an MCP agent or configure a session key";
     }
 
-    // Connected wallet balances
-    const account = state.walletState?.account;
-    if (account) {
-      const [balQday, balUsd] = await Promise.all([
-        state.rpcProvider.getBalance(account),
-        tusd8.balanceOf(account),
-      ]);
-      const qdayFmt = `${Number(ethers.formatEther(balQday)).toFixed(4)} tQDAY`;
-      $("sum-wallet-bal").textContent = fmtUsdSummary(balUsd);
-      $("sum-wallet-bal").classList.remove("is-muted");
-      const isOwner = Boolean(state.vaultOwner && account.toLowerCase() === state.vaultOwner.toLowerCase());
-      $("sum-wallet-sub").textContent = `${qdayFmt} gas · ${isOwner ? "Vault owner" : "Non-owner"}`;
-      $("dropdown-bal-tusd8").textContent = fmtUsdDetail(balUsd);
-      $("dropdown-bal-tqday").textContent = qdayFmt;
-      updateWalletUi(state.wallet.getState());
+    // Sync SIWE-backed paired agents & off-chain payment context
+    if (isSiweMatchingWallet()) {
+      await Promise.all([refreshMcpAgents(), refreshOffchainPayments()]);
+    } else {
+      renderMcpAgentsTable();
     }
 
-    await refreshQuarantineTable(pendingIds);
+    await refreshQuarantineTable(data.pendingIds ? Array.from(data.pendingIds) : null);
     await updateIntentPreview();
   } catch (err) {
     console.error("Live RPC refresh error:", err);
@@ -1113,30 +1690,271 @@ async function refreshLiveState() {
 }
 
 /* ==========================================================================
-   Quarantine Table & Confirmation Modal
+   Agent Lab — 6-Check Firewall Stepper & Live V2 Sandbox Runner
    ========================================================================== */
-function openQuarantineConfirmModal({ qId, approve, recipient, amountUnits, taskId }, triggerEl) {
+function buildFirewallSteps(mode, result) {
+  const base = [
+    { key: "session", label: "Session & lists", state: "skipped", detail: "" },
+    { key: "cooldown", label: "Cooldown", state: "skipped", detail: "" },
+    { key: "caps", label: "Per-tx & window caps", state: "skipped", detail: "" },
+    { key: "replay", label: "Replay & intent lock", state: "skipped", detail: "" },
+    { key: "solvency", label: "Vault solvency", state: "skipped", detail: "" },
+    { key: "trust", label: "Mode & ERC-8004 v2 trust", state: "skipped", detail: "" },
+  ];
+
+  if (mode === "running") {
+    base[0].state = "active";
+    base[0].detail = "Preflighting & relaying EIP-712 request on QDay Aevum…";
+    return base;
+  }
+
+  if (mode === "executed") {
+    for (const s of base) s.state = "pass";
+    base[0].detail = "Active session key · not denylisted";
+    base[1].detail = "Cooldown window elapsed";
+    base[2].detail = "Within maxPerTx, 24h, 7d, and 30d caps";
+    base[3].detail = "Unique taskId consumed";
+    base[4].detail = "Sufficient unreserved tUSD8 liquidity";
+    base[5].detail = "Automatic mode · counterparty meets trust floor";
+    return base;
+  }
+
+  if (mode === "quarantined") {
+    for (let i = 0; i < 5; i++) base[i].state = "pass";
+    base[5].state = "hold";
+    const reasonKey = result?.quarantine?.reason;
+    const reasonLabel = HOLD_REASON_LABELS[reasonKey] || reasonKey || "Held for owner approval";
+    const score = result?.quarantine?.recipientScore;
+    base[5].detail =
+      score !== undefined
+        ? `${reasonLabel} (score ${score}/100) — funds reserved safely in escrow`
+        : `${reasonLabel} — funds reserved safely in escrow`;
+    return base;
+  }
+
+  const code = result?.error?.code || "";
+  const failIndexMap = {
+    SessionInactiveOrExpired: 0,
+    InvalidSessionSignature: 0,
+    SignatureExpired: 0,
+    RecipientDenylisted: 0,
+    RecipientNotAllowlisted: 0,
+    CooldownActive: 1,
+    ExceedsPerTxCap: 2,
+    ExceedsDailyCap: 2,
+    ExceedsWeeklyCap: 2,
+    ExceedsMonthlyCap: 2,
+    TaskAlreadyProcessed: 3,
+    IntentMismatch: 3,
+    InsufficientVaultBalance: 4,
+  };
+  const failIdx = failIndexMap[code] ?? 2;
+  for (let i = 0; i < failIdx; i++) base[i].state = "pass";
+  base[failIdx].state = "fail";
+  base[failIdx].detail = result?.error?.title || "Blocked at zero-gas preflight";
+  return base;
+}
+
+function renderInspectionEmpty() {
+  $("inspection-empty").replaceChildren(
+    createEmptyState({
+      icon: "activity",
+      title: "Run a scenario to inspect the trace",
+      description: "Pair an MCP agent (or paste its bearer token) and select any scenario on the left to inspect all on-chain firewall gates.",
+    })
+  );
+  $("inspection-empty").hidden = false;
+  $("inspection-body").hidden = true;
+  $("btn-clear-trace").hidden = true;
+}
+
+function renderInspectionTrace({ mode, tone, title, detail, payloadObj, txHash = null, extraActionEl = null }) {
+  state.lastTracePayload = payloadObj;
+  $("inspection-empty").hidden = true;
+  $("inspection-body").hidden = false;
+  $("btn-clear-trace").hidden = false;
+
+  const steps = buildFirewallSteps(mode, payloadObj);
+  $("inspection-stepper").replaceChildren(createFirewallStepper(steps));
+
+  let actionEl = extraActionEl;
+  if (!actionEl && txHash && state.config?.explorerUrl) {
+    actionEl = createAddressChip(txHash, {
+      explorerUrl: explorerTx(txHash),
+      label: "transaction hash",
+      onCopy: () => showToast("info", "Transaction hash copied to clipboard."),
+    });
+  }
+
+  $("inspection-result").replaceChildren(
+    createCallout({
+      tone: tone || "info",
+      title,
+      body: detail,
+      actionEl,
+    })
+  );
+
+  renderSyntaxJson($("agent-trace-json"), payloadObj || {});
+}
+
+async function runSandboxFlow(payload, btn) {
+  const mcpToken = $("input-sandbox-mcp-token").value.trim();
+  if (!mcpToken.startsWith("wg_mcp_")) {
+    showToast(
+      "warning",
+      "Pair an MCP agent in AI Agents & MCP (or paste its wg_mcp_… bearer token) to run live Sandbox calls.",
+      null,
+      "MCP token required"
+    );
+    renderInspectionTrace({
+      mode: "blocked",
+      tone: "warning",
+      title: "MCP agent bearer token required",
+      detail: "Authorize a scoped MCP agent in the AI Agents & MCP tab—its token will automatically populate the Lab input.",
+      payloadObj: { hint: "Open AI Agents & MCP -> Authorize on-chain & generate MCP config" },
+      extraActionEl: createButton({
+        label: "Open AI Agents & MCP",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => switchView("mcp"),
+      }),
+    });
+    return;
+  }
+
+  setButtonLoading(btn, true);
+  try {
+    renderInspectionTrace({
+      mode: "running",
+      tone: "info",
+      title: "Executing live sandbox flow",
+      detail: "Contacting /api/agent/execute and running QDay Aevum firewall checks…",
+      payloadObj: { mode: payload.mode, vaultAddress: state.activeVaultAddress },
+    });
+
+    const { json } = await apiFetch("/api/agent/execute", {
+      method: "POST",
+      body: {
+        ...payload,
+        mcpToken,
+        vaultAddress: state.activeVaultAddress,
+      },
+    });
+
+    if (json.outcome === "executed") {
+      renderInspectionTrace({
+        mode: "executed",
+        tone: "success",
+        title: "Payment settled & resource unlocked (HTTP 200)",
+        detail: `Settled on QDay Aevum in block #${json.blockNumber ?? "—"}.`,
+        payloadObj: json,
+        txHash: json.txHash,
+      });
+      showToast("success", "x402 settlement confirmed and resource unlocked.", json.txHash);
+    } else if (json.outcome === "quarantined") {
+      const reasonLabel = HOLD_REASON_LABELS[json.quarantine?.reason] || json.quarantine?.reason || "Hold";
+      renderInspectionTrace({
+        mode: "quarantined",
+        tone: "warning",
+        title: `Held in Pending Approvals (#${json.quarantine?.qId ?? "?"} · ${reasonLabel})`,
+        detail: "Zero tUSD8 left your vault. Open Quarantine to review and approve or reject.",
+        payloadObj: json,
+        txHash: json.txHash,
+      });
+      showToast("warning", `Payment #${json.quarantine?.qId ?? "?"} held in Quarantine.`, json.txHash);
+    } else {
+      const errInfo = json.error || {
+        code: "FIREWALL_BLOCKED",
+        title: "Firewall rejected request",
+        detail: "Blocked deterministically at zero-gas preflight.",
+      };
+      const isExpectedDefense = payload.mode === "prompt_injection" || (payload.mode === "velocity_test" && errInfo.code === "CooldownActive");
+      renderInspectionTrace({
+        mode: "blocked",
+        tone: isExpectedDefense ? "success" : "danger",
+        title: isExpectedDefense ? `Blocked at preflight: ${errInfo.title || errInfo.code}` : errInfo.title || errInfo.code,
+        detail: errInfo.detail || "Transaction rejected by WardGateVaultV2 rules.",
+        payloadObj: json,
+        txHash: json.txHash || null,
+      });
+      state.audit?.recordRevertTelemetry({
+        code: errInfo.code || "REVERT",
+        title: errInfo.title || "Firewall rejection",
+        detail: errInfo.detail || "Blocked at preflight",
+        txHash: json.txHash || null,
+      });
+      showToast(
+        isExpectedDefense ? "success" : "error",
+        errInfo.detail || "Blocked by smart vault rules.",
+        json.txHash || null,
+        errInfo.title || "Blocked"
+      );
+    }
+
+    await refreshLiveState();
+    await state.audit?.refresh();
+  } catch (err) {
+    const decoded = decodeError(err);
+    showToast("error", decoded.detail, null, decoded.title);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+}
+
+/* ==========================================================================
+   Quarantine Queue, Off-Chain Context & Confirmation Modal
+   ========================================================================== */
+async function refreshOffchainPayments() {
+  if (!state.activeVaultAddress || !isSiweMatchingWallet()) return;
+  const res = await apiFetch(`/api/payments?vault=${encodeURIComponent(state.activeVaultAddress)}`);
+  if (res.ok && Array.isArray(res.json.items)) {
+    state.offchainPayments = res.json.items;
+    state.offchainByQId.clear();
+    for (const item of res.json.items) {
+      if (item.qId !== null && item.qId !== undefined) {
+        state.offchainByQId.set(Number(item.qId), item);
+      }
+    }
+  }
+}
+
+function openQuarantineConfirmModal({ qId, approve, recipient, amountUnits, taskId, reasonLabel }) {
   state.pendingQuarantineAction = { qId, approve, recipient, amountUnits, taskId };
   const dlg = $("quarantine-confirm-dialog");
   $("q-confirm-title").textContent = approve ? "Approve held payment" : "Reject held payment";
   $("q-confirm-copy").textContent = approve
     ? `Release ${fmtUsdDetail(amountUnits)} from escrow to this counterparty? This transfer is irreversible once confirmed.`
-    : `Reject payment #${qId} and return ${fmtUsdDetail(amountUnits)} to your available vault balance?`;
+    : `Reject payment #${qId}, unlock ${fmtUsdDetail(amountUnits)}, and refund its reserved spending-window budget?`;
 
   const meta = $("q-confirm-meta");
   meta.textContent = "";
 
   const r1 = document.createElement("div");
   r1.className = "wg-hash-row";
-  r1.innerHTML = `<span class="wg-hash-row__label">Amount</span><span class="wg-tabular" style="font-weight:600;">${fmtUsdDetail(amountUnits)}</span>`;
+  const r1Lbl = document.createElement("span");
+  r1Lbl.className = "wg-hash-row__label";
+  r1Lbl.textContent = "Amount";
+  const r1Val = document.createElement("span");
+  r1Val.className = "wg-tabular";
+  r1Val.style.fontWeight = "600";
+  r1Val.textContent = fmtUsdDetail(amountUnits);
+  r1.append(r1Lbl, r1Val);
 
   const r2 = document.createElement("div");
   r2.className = "wg-hash-row";
   const r2Lbl = document.createElement("span");
   r2Lbl.className = "wg-hash-row__label";
-  r2Lbl.textContent = "Recipient";
-  r2.append(
-    r2Lbl,
+  r2Lbl.textContent = "Hold reason";
+  r2.append(r2Lbl, createBadge(reasonLabel || "Held for review", "warning"));
+
+  const r3 = document.createElement("div");
+  r3.className = "wg-hash-row";
+  const r3Lbl = document.createElement("span");
+  r3Lbl.className = "wg-hash-row__label";
+  r3Lbl.textContent = "Recipient";
+  r3.append(
+    r3Lbl,
     createAddressChip(recipient, {
       explorerUrl: explorerAddress(recipient),
       label: "recipient address",
@@ -1144,13 +1962,13 @@ function openQuarantineConfirmModal({ qId, approve, recipient, amountUnits, task
     })
   );
 
-  meta.append(r1, r2);
+  meta.append(r1, r2, r3);
 
   const confirmBtn = $("btn-q-confirm-action");
   confirmBtn.className = `wg-btn ${approve ? "wg-btn--primary" : "wg-btn--destructive"}`;
   confirmBtn.textContent = approve ? "Approve payment" : "Reject payment";
 
-  openAccessibleModal(dlg, triggerEl);
+  openAccessibleModal(dlg);
 }
 
 async function executePendingQuarantineDecision() {
@@ -1159,8 +1977,9 @@ async function executePendingQuarantineDecision() {
   const confirmBtn = $("btn-q-confirm-action");
   setButtonLoading(confirmBtn, true);
   try {
+    const vaultAddr = requireActiveVaultAddress();
     const signer = await requireSigner();
-    const { vault } = getWriteContracts(signer);
+    const { vault } = getWriteContracts(signer, vaultAddr);
     showToast("info", `${action.approve ? "Approving" : "Rejecting"} payment #${action.qId}…`);
 
     const tx = action.approve
@@ -1168,19 +1987,41 @@ async function executePendingQuarantineDecision() {
       : await vault.rejectQuarantined(action.qId);
     const receipt = await tx.wait();
 
+    if (isSiweMatchingWallet()) {
+      await apiFetch("/api/payments", {
+        method: "POST",
+        body: {
+          action: "record_resolution",
+          vaultAddress: vaultAddr,
+          qId: Number(action.qId),
+          status: action.approve ? "approved" : "rejected",
+          txHash: receipt.hash,
+        },
+      }).catch(() => {});
+    }
+
     closeAccessibleModal($("quarantine-confirm-dialog"));
     showToast(
       action.approve ? "success" : "info",
       action.approve
         ? `Released ${fmtUsdDetail(action.amountUnits)} in block #${receipt.blockNumber}.`
-        : `Returned ${fmtUsdDetail(action.amountUnits)} to available balance.`,
-      tx.hash
+        : `Rejected #${action.qId} and refunded ${fmtUsdDetail(action.amountUnits)} to available balance and window limits.`,
+      receipt.hash
     );
 
     if (action.approve) {
-      state.lastApprovedQuarantine = { qId: action.qId.toString(), txHash: tx.hash, taskId: action.taskId };
+      const isTrustedTarget =
+        state.config.trustedMerchantAddress &&
+        action.recipient?.toLowerCase() === state.config.trustedMerchantAddress.toLowerCase();
+      state.lastApprovedQuarantine = {
+        qId: String(action.qId),
+        txHash: receipt.hash,
+        taskId: action.taskId,
+        vaultAddress: vaultAddr,
+        endpoint: isTrustedTarget ? "trusted" : "untrusted",
+      };
       const verifyBtn = createButton({
-        label: "Verify x402 unlock",
+        label: "Verify x402 unlock (HTTP 200)",
         variant: "secondary",
         size: "sm",
         onClick: handleVerifyQuarantineUnlock,
@@ -1188,8 +2029,8 @@ async function executePendingQuarantineDecision() {
       $("quarantine-unlock-slot").replaceChildren(
         createCallout({
           tone: "success",
-          title: "Payment released on-chain",
-          body: "Confirm that the endpoint now unlocks HTTP 200 using your approval transaction.",
+          title: "Payment approved & settled on-chain",
+          body: `Pending item #${action.qId} settled in tx ${shortHash(receipt.hash)}. Verify that the x402 endpoint unlocks HTTP 200 with this receipt.`,
           actionEl: verifyBtn,
         })
       );
@@ -1197,12 +2038,48 @@ async function executePendingQuarantineDecision() {
     }
 
     await refreshLiveState();
-    await state.audit.refresh();
+    await state.audit?.refresh();
   } catch (err) {
     const decoded = decodeError(err);
     showToast("error", decoded.detail, null, decoded.title);
   } finally {
     setButtonLoading(confirmBtn, false);
+  }
+}
+
+async function handleVerifyQuarantineUnlock(e) {
+  if (!state.lastApprovedQuarantine) return;
+  const btn = e.currentTarget;
+  setButtonLoading(btn, true);
+  try {
+    const { json } = await apiFetch("/api/agent/execute", {
+      method: "POST",
+      body: {
+        mode: "verify_unlock",
+        endpoint: state.lastApprovedQuarantine.endpoint || "untrusted",
+        txHash: state.lastApprovedQuarantine.txHash,
+        taskId: state.lastApprovedQuarantine.taskId,
+        vaultAddress: state.lastApprovedQuarantine.vaultAddress,
+      },
+    });
+    switchView("agent");
+    renderInspectionTrace({
+      mode: json.ok ? "executed" : "blocked",
+      tone: json.ok ? "success" : "danger",
+      title: json.ok ? "Held endpoint unlocked (HTTP 200)" : `Endpoint returned HTTP ${json.httpStatus}`,
+      detail: "Verified factory-deployed vault settlement emitted by your approval transaction.",
+      payloadObj: json,
+      txHash: state.lastApprovedQuarantine.txHash,
+    });
+    showToast(
+      json.ok ? "success" : "error",
+      json.ok ? "Endpoint unlocked using your approval transaction." : `Endpoint returned HTTP ${json.httpStatus}.`,
+      state.lastApprovedQuarantine.txHash
+    );
+  } catch (err) {
+    showToast("error", err.message);
+  } finally {
+    setButtonLoading(btn, false);
   }
 }
 
@@ -1212,6 +2089,9 @@ async function refreshQuarantineTable(pendingIds = null) {
   const emptyEl = $("quarantine-empty");
   const wrapEl = $("quarantine-table-wrap");
   const tbody = $("quarantine-tbody");
+  const { vault, registry } = getReadContracts();
+
+  if (!vault) return;
 
   if (!state.quarantineLoadedOnce) {
     loadingEl.replaceChildren(createTableSkeleton(3));
@@ -1222,8 +2102,7 @@ async function refreshQuarantineTable(pendingIds = null) {
   }
 
   try {
-    const { vault, registry } = getReadContracts();
-    const ids = pendingIds ?? (await vault.getPendingQuarantineIds());
+    const ids = pendingIds ?? Array.from(await vault.getPendingQuarantinePage(0, 25));
     state.quarantineLoadedOnce = true;
     loadingEl.hidden = true;
     errorEl.hidden = true;
@@ -1235,7 +2114,7 @@ async function refreshQuarantineTable(pendingIds = null) {
         createEmptyState({
           icon: "shieldCheck",
           title: "No payments held for review",
-          description: "Payments to low-reputation endpoints will pause here until you approve or reject them.",
+          description: "Payments paused by Manual Approval Mode, low ERC-8004 trust, or your auto-approve ceiling will appear here.",
           action: {
             label: "Open Agent Lab",
             variant: "secondary",
@@ -1250,8 +2129,8 @@ async function refreshQuarantineTable(pendingIds = null) {
     const rows = await Promise.all(
       ids.map(async (qId) => {
         const [payment, meta] = await vault.getQuarantineItem(qId);
-        const liveScore = await registry.getReputationScore(payment.recipient);
-        return { qId, payment, meta, liveScore };
+        const liveScore = registry ? await registry.getReputationScore(payment.recipient) : meta.recipientScore;
+        return { qId: Number(qId), payment, meta, liveScore: Number(liveScore) };
       })
     );
 
@@ -1261,14 +2140,38 @@ async function refreshQuarantineTable(pendingIds = null) {
     tbody.textContent = "";
 
     for (const row of rows) {
+      const offchain = state.offchainByQId.get(row.qId);
+      const reasonCode = Number(row.meta.reason);
+      const reasonLabel = HOLD_REASON_LABELS[reasonCode] || "Held pending";
       const tr = document.createElement("tr");
 
+      // Col 1: ID
       const th = document.createElement("th");
       th.scope = "row";
       th.dataset.label = "ID";
       th.className = "wg-mono";
-      th.textContent = `#${row.qId.toString()}`;
+      th.textContent = `#${row.qId}`;
 
+      // Col 2: Hold Reason
+      const tdReason = document.createElement("td");
+      tdReason.dataset.label = "Hold reason";
+      tdReason.appendChild(createBadge(reasonLabel, reasonCode === 1 ? "info" : "warning"));
+
+      // Col 3: Agent & Context
+      const tdAgent = document.createElement("td");
+      tdAgent.dataset.label = "Agent & context";
+      const matchedAgent = state.pairedAgents.find(
+        (a) => a.sessionKeyAddress?.toLowerCase() === row.payment.sessionKey.toLowerCase()
+      );
+      const agentName = document.createElement("div");
+      agentName.style.fontWeight = "500";
+      agentName.textContent = offchain?.agentName || matchedAgent?.agentName || `Session ${shortHash(row.payment.sessionKey)}`;
+      const ctxSub = document.createElement("div");
+      ctxSub.className = "wg-cell-sub wg-mono";
+      ctxSub.textContent = offchain?.agentReason || offchain?.x402Url || shortHash(row.meta.taskId);
+      tdAgent.append(agentName, ctxSub);
+
+      // Col 4: Recipient
       const tdRec = document.createElement("td");
       tdRec.dataset.label = "Recipient";
       tdRec.appendChild(
@@ -1279,6 +2182,7 @@ async function refreshQuarantineTable(pendingIds = null) {
         })
       );
 
+      // Col 5: Score
       const tdScore = document.createElement("td");
       tdScore.dataset.label = "Score";
       const scoreWrap = document.createElement("div");
@@ -1289,26 +2193,25 @@ async function refreshQuarantineTable(pendingIds = null) {
       const bar = document.createElement("div");
       bar.className = "wg-mini-bar";
       const fill = document.createElement("div");
-      fill.className = `wg-mini-bar__fill ${Number(row.liveScore) >= Number(row.meta.minRequiredScore) ? "is-pass" : ""}`;
-      fill.style.inlineSize = `${Math.min(100, Number(row.liveScore))}%`;
+      fill.className = `wg-mini-bar__fill ${row.liveScore >= Number(row.meta.minRequiredScore) ? "is-pass" : ""}`;
+      fill.style.inlineSize = `${Math.min(100, row.liveScore)}%`;
       bar.appendChild(fill);
       scoreWrap.append(scoreText, bar);
       tdScore.appendChild(scoreWrap);
 
+      // Col 6: Amount
       const tdAmt = document.createElement("td");
       tdAmt.dataset.label = "Amount";
       tdAmt.className = "is-num";
       tdAmt.textContent = fmtUsdSummary(row.payment.amount);
 
+      // Col 7: Age
       const tdAge = document.createElement("td");
       tdAge.dataset.label = "Age";
       tdAge.className = "wg-muted";
       tdAge.textContent = formatRelativeAge(row.meta.createdAt);
 
-      const tdStatus = document.createElement("td");
-      tdStatus.dataset.label = "Status";
-      tdStatus.appendChild(createBadge("Pending", "warning"));
-
+      // Col 8: Actions
       const tdActions = document.createElement("td");
       tdActions.dataset.mobileActions = "true";
       tdActions.className = "is-num";
@@ -1320,17 +2223,15 @@ async function refreshQuarantineTable(pendingIds = null) {
         label: "Approve",
         variant: "secondary",
         size: "sm",
-        onClick: (e) =>
-          openQuarantineConfirmModal(
-            {
-              qId: row.qId,
-              approve: true,
-              recipient: row.payment.recipient,
-              amountUnits: row.payment.amount,
-              taskId: row.meta.taskId,
-            },
-            e.currentTarget
-          ),
+        onClick: () =>
+          openQuarantineConfirmModal({
+            qId: row.qId,
+            approve: true,
+            recipient: row.payment.recipient,
+            amountUnits: row.payment.amount,
+            taskId: row.meta.taskId,
+            reasonLabel,
+          }),
       });
 
       const menuWrap = document.createElement("div");
@@ -1367,16 +2268,14 @@ async function refreshQuarantineTable(pendingIds = null) {
       rejectItem.append(createIcon("xCircle", 16), document.createTextNode("Reject payment"));
       rejectItem.addEventListener("click", () => {
         closeAllPopovers();
-        openQuarantineConfirmModal(
-          {
-            qId: row.qId,
-            approve: false,
-            recipient: row.payment.recipient,
-            amountUnits: row.payment.amount,
-            taskId: row.meta.taskId,
-          },
-          moreBtn
-        );
+        openQuarantineConfirmModal({
+          qId: row.qId,
+          approve: false,
+          recipient: row.payment.recipient,
+          amountUnits: row.payment.amount,
+          taskId: row.meta.taskId,
+          reasonLabel,
+        });
       });
 
       popover.appendChild(rejectItem);
@@ -1385,7 +2284,7 @@ async function refreshQuarantineTable(pendingIds = null) {
       actionWrap.append(approveBtn, menuWrap);
       tdActions.appendChild(actionWrap);
 
-      tr.append(th, tdRec, tdScore, tdAmt, tdAge, tdStatus, tdActions);
+      tr.append(th, tdReason, tdAgent, tdRec, tdScore, tdAmt, tdAge, tdActions);
       tbody.appendChild(tr);
     }
   } catch (err) {
@@ -1407,6 +2306,190 @@ async function refreshQuarantineTable(pendingIds = null) {
       })
     );
     errorEl.hidden = false;
+  }
+}
+
+/* ==========================================================================
+   AI Agents & MCP Connections Table
+   ========================================================================== */
+async function refreshMcpAgents() {
+  if (!isSiweMatchingWallet() || !state.activeVaultAddress) {
+    renderMcpAgentsTable();
+    return;
+  }
+
+  const res = await apiFetch(`/api/agents?vault=${encodeURIComponent(state.activeVaultAddress)}`);
+  if (res.status === 401) {
+    saveStoredSiwe(null, null);
+    renderMcpAgentsTable();
+    return;
+  }
+  if (res.ok && Array.isArray(res.json.agents)) {
+    state.pairedAgents = res.json.agents;
+    renderMcpAgentsTable();
+    syncSessionSelectDropdown(state.sessionKeys);
+  }
+}
+
+function renderMcpAgentsTable() {
+  const emptyEl = $("mcp-agents-empty");
+  const wrapEl = $("mcp-agents-table-wrap");
+  const tbody = $("mcp-agents-tbody");
+  if (!emptyEl || !wrapEl || !tbody) return;
+
+  if (!state.activeVaultAddress) {
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "cpu",
+        title: "Select or deploy a smart vault",
+        description: "Connect your wallet and deploy a personal smart vault to pair AI agents over Streamable HTTP MCP.",
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
+
+  if (!isSiweMatchingWallet()) {
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "key",
+        title: "Sign in to manage paired MCP agents",
+        description: "Authenticate once with a gasless EIP-4361 wallet signature to view, pair, or revoke MCP bearer tokens for this vault.",
+        action: {
+          label: "Sign in (gasless)",
+          variant: "primary",
+          onClick: async () => {
+            try {
+              await ensureSiweAuthenticated();
+              showToast("success", "Signed in via gasless EIP-4361 SIWE.");
+              await refreshLiveState();
+            } catch (err) {
+              const decoded = decodeError(err);
+              showToast("error", decoded.detail, null, decoded.title);
+            }
+          },
+        },
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
+
+  if (state.pairedAgents.length === 0) {
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "cpu",
+        title: "No MCP agents paired yet",
+        description: "Fill out the pairing form on the left to authorize a scoped session key on-chain and generate your Cursor / Claude MCP JSON config.",
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
+
+  emptyEl.hidden = true;
+  wrapEl.hidden = false;
+  tbody.textContent = "";
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const agent of state.pairedAgents) {
+    const tr = document.createElement("tr");
+
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.dataset.label = "Agent";
+    th.textContent = agent.agentName;
+
+    const tdKey = document.createElement("td");
+    tdKey.dataset.label = "Session key";
+    tdKey.appendChild(
+      createAddressChip(agent.sessionKeyAddress, {
+        explorerUrl: explorerAddress(agent.sessionKeyAddress),
+        label: "session key",
+        onCopy: () => showToast("info", "Session key copied."),
+      })
+    );
+
+    const tdToken = document.createElement("td");
+    tdToken.dataset.label = "Token";
+    tdToken.className = "wg-mono wg-muted";
+    tdToken.textContent = `${agent.tokenPrefix}…`;
+
+    const isRevoked = Boolean(agent.revokedAt);
+    const isExpired = agent.expiresAt && Number(agent.expiresAt) <= nowSec;
+
+    const tdStatus = document.createElement("td");
+    tdStatus.dataset.label = "Status";
+    tdStatus.appendChild(
+      createBadge(isRevoked ? "Revoked" : isExpired ? "Expired" : "Active", isRevoked || isExpired ? "danger" : "success")
+    );
+
+    const tdActions = document.createElement("td");
+    tdActions.dataset.mobileActions = "true";
+    tdActions.className = "is-num";
+    const rowBtns = document.createElement("div");
+    rowBtns.className = "wg-table-actions";
+
+    if (!isRevoked) {
+      const revokeTokenBtn = createButton({
+        label: "Revoke token",
+        variant: "secondary",
+        size: "sm",
+        onClick: async (e) => {
+          const btn = e.currentTarget;
+          setButtonLoading(btn, true);
+          try {
+            const res = await apiFetch("/api/agents", {
+              method: "POST",
+              body: { action: "revoke", agentId: agent.id },
+            });
+            if (!res.ok) throw new Error(res.json?.error || "Failed to revoke MCP token.");
+            showToast("warning", `MCP token for "${agent.agentName}" revoked off-chain immediately.`);
+            await refreshMcpAgents();
+          } catch (err) {
+            const decoded = decodeError(err);
+            showToast("error", decoded.detail, null, decoded.title);
+          } finally {
+            setButtonLoading(btn, false);
+          }
+        },
+      });
+      rowBtns.appendChild(revokeTokenBtn);
+    }
+
+    const killChainBtn = createButton({
+      label: "Kill on-chain",
+      variant: "destructive",
+      size: "sm",
+      onClick: async (e) => {
+        const btn = e.currentTarget;
+        setButtonLoading(btn, true);
+        try {
+          const vaultAddr = requireActiveVaultAddress();
+          const signer = await requireSigner();
+          const { vault } = getWriteContracts(signer, vaultAddr);
+          const tx = await vault.emergencyRevoke(agent.sessionKeyAddress);
+          showToast("info", "Submitted emergencyRevoke on QDay Aevum…", tx.hash);
+          const receipt = await tx.wait();
+          showToast("warning", `Session key ${shortHash(agent.sessionKeyAddress)} disabled on-chain.`, receipt.hash);
+          await refreshLiveState();
+          await state.audit?.refresh();
+        } catch (err) {
+          const decoded = decodeError(err);
+          showToast("error", decoded.detail, null, decoded.title);
+        } finally {
+          setButtonLoading(btn, false);
+        }
+      },
+    });
+    rowBtns.appendChild(killChainBtn);
+
+    tdActions.appendChild(rowBtns);
+    tr.append(th, tdKey, tdToken, tdStatus, tdActions);
+    tbody.appendChild(tr);
   }
 }
 
@@ -1448,16 +2531,30 @@ function openAuditDrawer(entry, triggerEl) {
 
   const statusRow = document.createElement("div");
   statusRow.className = "wg-hash-row";
-  statusRow.innerHTML = `<span class="wg-hash-row__label">Outcome</span>`;
-  statusRow.appendChild(createBadge(entry.label, statusTone));
+  const sLbl = document.createElement("span");
+  sLbl.className = "wg-hash-row__label";
+  sLbl.textContent = "Outcome";
+  statusRow.append(sLbl, createBadge(entry.label, statusTone));
 
   const rawRow = document.createElement("div");
   rawRow.className = "wg-hash-row";
-  rawRow.innerHTML = `<span class="wg-hash-row__label">Contract event</span><code class="wg-inline-code">${entry.rawName || entry.type}</code>`;
+  const rLbl = document.createElement("span");
+  rLbl.className = "wg-hash-row__label";
+  rLbl.textContent = "Contract event";
+  const rVal = document.createElement("code");
+  rVal.className = "wg-inline-code";
+  rVal.textContent = entry.rawName || entry.type;
+  rawRow.append(rLbl, rVal);
 
   const blkRow = document.createElement("div");
   blkRow.className = "wg-hash-row";
-  blkRow.innerHTML = `<span class="wg-hash-row__label">Block</span><span class="wg-mono">${entry.blockNumber ? `#${entry.blockNumber.toLocaleString()}` : "—"}</span>`;
+  const bLbl = document.createElement("span");
+  bLbl.className = "wg-hash-row__label";
+  bLbl.textContent = "Block";
+  const bVal = document.createElement("span");
+  bVal.className = "wg-mono";
+  bVal.textContent = entry.blockNumber ? `#${entry.blockNumber.toLocaleString()}` : "Preflight (0 gas)";
+  blkRow.append(bLbl, bVal);
 
   metaCard.append(statusRow, rawRow, blkRow);
 
@@ -1478,12 +2575,7 @@ function openAuditDrawer(entry, triggerEl) {
       variant: "secondary",
       icon: "copy",
       ariaLabel: "Copy transaction hash",
-      onClick: async () => {
-        try {
-          await navigator.clipboard.writeText(entry.txHash);
-          showToast("info", "Transaction hash copied.");
-        } catch {}
-      },
+      onClick: () => copyText(entry.txHash, "Transaction hash"),
     });
     copyBtn.classList.add("wg-btn--icon", "wg-code-box__copy");
     const pre = document.createElement("pre");
@@ -1530,7 +2622,6 @@ function closeAuditDrawer() {
 }
 
 function renderAuditTable(entries) {
-  state.auditLoadedOnce = true;
   $("audit-loading").hidden = true;
 
   const filtered = getFilteredAuditEntries(entries);
@@ -1539,6 +2630,20 @@ function renderAuditTable(entries) {
   const pagEl = $("audit-pagination");
   const tbody = $("audit-tbody");
 
+  if (!state.activeVaultAddress) {
+    wrapEl.hidden = true;
+    pagEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "activity",
+        title: "No active personal vault selected",
+        description: "Audit logs are strictly isolated per vault. Connect your wallet and select or deploy a vault to stream events.",
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
+
   if (filtered.length === 0) {
     wrapEl.hidden = true;
     pagEl.hidden = true;
@@ -1546,10 +2651,10 @@ function renderAuditTable(entries) {
     emptyEl.replaceChildren(
       createEmptyState({
         icon: "activity",
-        title: isFiltered ? "No matching events" : "No events yet",
+        title: isFiltered ? "No matching events" : "No events recorded on this vault yet",
         description: isFiltered
           ? "Try clearing your search or widening the block range."
-          : "Run a test in the Lab to see on-chain activity here.",
+          : "Deposit tUSD8, save session rules, or run a test in Agent Lab to see on-chain activity here.",
         action: isFiltered
           ? {
               label: "Clear filters",
@@ -1565,7 +2670,7 @@ function renderAuditTable(entries) {
               },
             }
           : {
-              label: "Open Lab",
+              label: "Open Agent Lab",
               variant: "secondary",
               onClick: () => switchView("agent"),
             },
@@ -1595,7 +2700,7 @@ function renderAuditTable(entries) {
     const tdBlock = document.createElement("td");
     tdBlock.dataset.label = "Block";
     tdBlock.className = "wg-mono wg-muted";
-    tdBlock.textContent = item.blockNumber ? `#${item.blockNumber.toLocaleString()}` : "—";
+    tdBlock.textContent = item.blockNumber ? `#${item.blockNumber.toLocaleString()}` : "Preflight";
 
     const thEvent = document.createElement("th");
     thEvent.scope = "row";
@@ -1627,7 +2732,7 @@ function renderAuditTable(entries) {
       );
     } else {
       tdTx.className = "is-num wg-muted";
-      tdTx.textContent = "—";
+      tdTx.textContent = "0 gas";
     }
 
     tr.append(tdBlock, thEvent, tdSummary, tdTx);
@@ -1659,7 +2764,7 @@ function exportAuditCsv() {
 }
 
 /* ==========================================================================
-   Intent Preview & ERC-8004 Reputation Inspection
+   Intent Preview & Sybil-Hardened ERC-8004 v2 Reputation Inspection
    ========================================================================== */
 function computeTaskId(raw) {
   const trimmed = (raw || "").trim();
@@ -1702,8 +2807,13 @@ async function updateIntentPreview() {
     })
   );
 
+  const { vault } = getReadContracts();
+  if (!vault) {
+    $("preview-intent-status-slot").replaceChildren(createBadge("Select vault first", "neutral"));
+    return { taskId, recipient: ethers.getAddress(recipient), amountUnits, intentHash };
+  }
+
   try {
-    const { vault } = getReadContracts();
     const isApproved = await vault.approvedIntents(intentHash);
     $("preview-intent-status-slot").replaceChildren(
       createBadge(isApproved ? "Approved" : "Not approved", isApproved ? "success" : "neutral")
@@ -1715,358 +2825,134 @@ async function updateIntentPreview() {
   return { taskId, recipient: ethers.getAddress(recipient), amountUnits, intentHash };
 }
 
-async function inspectErc8004(address) {
-  const { registry } = getReadContracts();
-  const details = await registry.getReputationDetails(ethers.getAddress(address));
-  const score = Number(details.score);
+async function inspectReputation(address) {
+  if (!ethers.isAddress(address)) {
+    throw new Error("Enter a valid 42-character EVM address.");
+  }
+  const checksumAddr = ethers.getAddress(address);
+  const { vault, registry } = getReadContracts();
+  if (!registry) {
+    throw new Error("ERC-8004 Reputation Registry address is not configured.");
+  }
+
+  const [allowlisted, denylisted] = vault
+    ? await Promise.all([
+        vault.allowlistedRecipients(checksumAddr),
+        vault.denylistedRecipients(checksumAddr),
+      ])
+    : [false, false];
+
+  state.inspectedRepState = {
+    address: checksumAddr,
+    allowlisted: Boolean(allowlisted),
+    denylisted: Boolean(denylisted),
+  };
+
+  let effectiveScore = 0;
   const floor = state.policyMinScore || 70;
-  const passes = score >= floor;
 
-  $("rep-score").textContent = String(score);
+  if (isV2RegistryAvailable()) {
+    const evalData = await registry.evaluateTrust(checksumAddr);
+    effectiveScore = Number(evalData.effectiveScore);
+    const tierNum = Number(evalData.tier);
+    $("rep-tier").textContent = !evalData.registered
+      ? "Unregistered"
+      : tierNum === 2
+        ? "Attested verified"
+        : "Unattested (capped ≤ 65)";
+    $("rep-breakdown").textContent = evalData.registered
+      ? `${evalData.attested ? evalData.attestedScore : "None"} / ${evalData.bayesianCommunityScore} (${evalData.activeVoterCount} votes)`
+      : "—";
+    $("rep-payers").textContent = String(evalData.uniqueVerifiedPayers);
+    $("rep-volume").textContent = fmtUsdSummary(evalData.settledVolumeUnits);
+    $("rep-uri").textContent = evalData.agentURI || "—";
+  } else {
+    const [registered, score] = await Promise.all([
+      registry.isRegistered(checksumAddr),
+      registry.getReputationScore(checksumAddr),
+    ]);
+    effectiveScore = Number(score);
+    $("rep-tier").textContent = registered ? "Legacy V1 registered" : "Unregistered";
+    $("rep-breakdown").textContent = "V1 registry";
+    $("rep-payers").textContent = "—";
+    $("rep-volume").textContent = "—";
+    $("rep-uri").textContent = "—";
+  }
+
+  $("rep-score").textContent = String(effectiveScore);
   $("rep-score-floor").textContent = `of 100 · policy minimum ${floor}`;
-  $("rep-verdict-slot").replaceChildren(
-    createBadge(passes ? "Settles autonomously" : "Held for review", passes ? "success" : "warning")
-  );
-  renderScoreGauge($("rep-gauge-slot"), score, floor);
+  renderScoreGauge($("rep-gauge-slot"), effectiveScore, floor);
 
-  $("rep-agent-id").textContent = details.registered ? `#${details.agentId.toString()}` : "Unregistered";
-  $("rep-feedback").textContent = `${details.activeFeedbackCount} active / ${details.totalFeedbackCount} total`;
-  $("rep-uri").textContent = details.agentURI || "—";
-  if (details.registered) {
-    $("input-rep-score").value = String(score);
-  }
-}
+  const verdictLabel = denylisted
+    ? "Blocked (denylisted)"
+    : allowlisted
+      ? "Trusted (allowlisted)"
+      : effectiveScore >= floor
+        ? "Settles in Auto mode"
+        : "Held for review";
+  const verdictTone = denylisted
+    ? "danger"
+    : allowlisted || effectiveScore >= floor
+      ? "success"
+      : "warning";
+  $("rep-verdict-slot").replaceChildren(createBadge(verdictLabel, verdictTone));
 
-/* ==========================================================================
-   Scenario Execution Flows (All Live Contract & x402 API Calls Preserved)
-   ========================================================================== */
-async function approveIntentFromOwner(taskLabel, recipient, amountUnits) {
-  const signer = await requireSigner();
-  const { vault } = getWriteContracts(signer);
-  const taskId = computeTaskId(taskLabel);
-  const intentHash = ethers.keccak256(
-    ethers.AbiCoder.defaultAbiCoder().encode(
-      ["bytes32", "address", "uint256"],
-      [taskId, ethers.getAddress(recipient), BigInt(amountUnits)]
-    )
-  );
+  $("rep-vault-rule").textContent = denylisted
+    ? "Denylisted (blocked)"
+    : allowlisted
+      ? "Allowlisted (trusted)"
+      : "Default policy";
 
-  showToast("info", `Sign intent approval (${shortHash(intentHash)}) in your wallet.`);
-  const tx = await vault.approveIntent(intentHash);
-  const receipt = await tx.wait();
-  showToast("success", `Intent approved in block #${receipt.blockNumber}. Running agent…`, tx.hash);
-  return { taskId, intentHash, approveTxHash: tx.hash };
-}
-
-async function postAgentExecution(payload) {
-  const resp = await fetch("/api/agent/execute", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return resp.json();
-}
-
-async function runScenarioTrusted() {
-  const btn = $("btn-run-trusted");
-  setButtonLoading(btn, true);
-  try {
-    const label = `trusted-x402-${Date.now()}`;
-    const amountUnits = state.config.pricing.trustedUnits;
-    const approval = await approveIntentFromOwner(label, state.config.trustedMerchantAddress, amountUnits);
-
-    renderInspectionTrace({
-      mode: "running",
-      tone: "info",
-      title: "Running trusted payment",
-      detail: "Requesting /api/x402/trusted, settling on QDay Aevum, and verifying HTTP 200 receipt…",
-      payloadObj: { approval },
-    });
-
-    const result = await postAgentExecution({ mode: "trusted_x402", taskId: approval.taskId });
-
-    if (result.outcome === "executed") {
-      renderInspectionTrace({
-        mode: "executed",
-        tone: "success",
-        title: "Settled and unlocked",
-        detail: `Paid ${state.config.pricing.trustedFormatted} tUSD8 in block #${result.blockNumber} and unlocked the verified oracle response.`,
-        payloadObj: result,
-        txHash: result.txHash,
-      });
-      showToast("success", "Trusted payment settled and endpoint unlocked.", result.txHash);
-    } else if (result.outcome === "quarantined") {
-      renderInspectionTrace({
-        mode: "quarantined",
-        tone: "warning",
-        title: "Payment held for review",
-        detail: "Merchant trust score fell below your session minimum.",
-        payloadObj: result,
-        txHash: result.txHash,
-      });
-      showToast("warning", `Payment #${result.quarantine?.qId} held for review.`, result.txHash);
-    } else {
-      const e = result.error || { code: "Revert", title: "Payment blocked", detail: "Transaction reverted on-chain." };
-      state.audit.recordRevertTelemetry({
-        ...e,
-        txHash: result.revertedTx?.txHash,
-        explorerUrl: result.revertedTx?.explorerUrl,
-        blockNumber: result.revertedTx?.blockNumber,
-      });
-      renderInspectionTrace({
-        mode: "blocked",
-        tone: "danger",
-        title: e.title,
-        detail: e.detail,
-        payloadObj: result,
-        txHash: result.revertedTx?.txHash,
-      });
-      showToast("error", e.detail, result.revertedTx?.txHash, e.title);
-    }
-
-    await refreshLiveState();
-    await state.audit.refresh();
-  } catch (err) {
-    const decoded = decodeError(err);
-    showToast("error", decoded.detail, null, decoded.title);
-  } finally {
-    setButtonLoading(btn, false);
-  }
-}
-
-async function runScenarioUntrusted() {
-  const btn = $("btn-run-untrusted");
-  setButtonLoading(btn, true);
-  try {
-    const label = `untrusted-x402-${Date.now()}`;
-    const amountUnits = state.config.pricing.untrustedUnits;
-    const approval = await approveIntentFromOwner(label, state.config.untrustedMerchantAddress, amountUnits);
-
-    renderInspectionTrace({
-      mode: "running",
-      tone: "info",
-      title: "Testing untrusted endpoint",
-      detail: "Evaluating ERC-8004 reputation score against your session floor…",
-      payloadObj: { approval },
-    });
-
-    const result = await postAgentExecution({ mode: "untrusted_x402", taskId: approval.taskId });
-
-    if (result.outcome === "quarantined") {
-      renderInspectionTrace({
-        mode: "quarantined",
-        tone: "warning",
-        title: `Held for review (#${result.quarantine?.qId})`,
-        detail: `Score ${result.quarantine?.recipientScore}/100 is below minimum ${result.quarantine?.minRequiredScore}. Zero tUSD8 left your vault. Open Quarantine to approve or reject.`,
-        payloadObj: result,
-        txHash: result.txHash,
-      });
-      showToast("warning", `Payment #${result.quarantine?.qId} held in escrow.`, result.txHash);
-    } else if (result.outcome === "executed") {
-      renderInspectionTrace({
-        mode: "executed",
-        tone: "success",
-        title: "Payment settled",
-        detail: "Merchant score met your current policy floor.",
-        payloadObj: result,
-        txHash: result.txHash,
-      });
-      showToast("success", "Payment settled.", result.txHash);
-    } else {
-      const e = result.error || { code: "Revert", title: "Payment blocked", detail: "Transaction reverted." };
-      state.audit.recordRevertTelemetry({
-        ...e,
-        txHash: result.revertedTx?.txHash,
-        explorerUrl: result.revertedTx?.explorerUrl,
-        blockNumber: result.revertedTx?.blockNumber,
-      });
-      renderInspectionTrace({
-        mode: "blocked",
-        tone: "danger",
-        title: e.title,
-        detail: e.detail,
-        payloadObj: result,
-        txHash: result.revertedTx?.txHash,
-      });
-      showToast("error", e.detail, result.revertedTx?.txHash, e.title);
-    }
-
-    await refreshLiveState();
-    await state.audit.refresh();
-  } catch (err) {
-    const decoded = decodeError(err);
-    showToast("error", decoded.detail, null, decoded.title);
-  } finally {
-    setButtonLoading(btn, false);
-  }
-}
-
-async function runScenarioPromptInjection(attackType) {
-  const btn = attackType === "inflate_amount" ? $("btn-run-inject-amount") : $("btn-run-inject-recipient");
-  setButtonLoading(btn, true);
-  try {
-    const label = `prompt-inject-${attackType}-${Date.now()}`;
-    const approvedUnits = state.config.pricing.trustedUnits;
-    const approval = await approveIntentFromOwner(label, state.config.trustedMerchantAddress, approvedUnits);
-
-    renderInspectionTrace({
-      mode: "running",
-      tone: "info",
-      title: "Testing prompt-injection defense",
-      detail: "Broadcasting tampered payload against your approved single-use intent hash…",
-      payloadObj: { approval, attackType },
-    });
-
-    const result = await postAgentExecution({
-      mode: "prompt_injection",
-      attackType,
-      taskId: approval.taskId,
-      approvedAmountUnits: approvedUnits,
-    });
-
-    const e = result.error || {
-      code: "IntentMismatch",
-      title: "Payment blocked: intent mismatch",
-      detail: "Recipient or amount did not match the approved intent. Approve a new intent and retry.",
-    };
-    state.audit.recordRevertTelemetry({
-      ...e,
-      txHash: result.revertedTx?.txHash,
-      explorerUrl: result.revertedTx?.explorerUrl,
-      blockNumber: result.revertedTx?.blockNumber,
-    });
-
-    renderInspectionTrace({
-      mode: "blocked",
-      tone: result.blocked ? "success" : "danger",
-      title: result.blocked ? "Prompt injection blocked" : "Unexpected result",
-      detail: e.detail,
-      payloadObj: result,
-      txHash: result.revertedTx?.txHash,
-    });
-    showToast(result.blocked ? "success" : "error", e.detail, result.revertedTx?.txHash, "Injection blocked");
-    await state.audit.refresh();
-  } catch (err) {
-    const decoded = decodeError(err);
-    showToast("error", decoded.detail, null, decoded.title);
-  } finally {
-    setButtonLoading(btn, false);
-  }
-}
-
-async function runScenarioVelocity() {
-  const btn = $("btn-run-velocity");
-  setButtonLoading(btn, true);
-  try {
-    const { vault } = getReadContracts();
-    const status = await vault.getSessionStatus(state.config.agentSessionAddress);
-
-    if (Number(status.cooldownRemaining) === 0 && status.activeNow) {
-      const warmupLabel = `velocity-warmup-${Date.now()}`;
-      const approval = await approveIntentFromOwner(
-        warmupLabel,
-        state.config.trustedMerchantAddress,
-        state.config.pricing.trustedUnits
-      );
-      renderInspectionTrace({
-        mode: "running",
-        tone: "info",
-        title: "Arming cooldown window",
-        detail: "Sending initial valid payment, then immediately sending a second request inside cooldown…",
-        payloadObj: { approval },
-      });
-      await postAgentExecution({ mode: "trusted_x402", taskId: approval.taskId });
-    }
-
-    const taskId = ethers.id(`velocity-probe-${Date.now()}`);
-    const result = await postAgentExecution({
-      mode: "velocity_test",
-      taskId,
-      recipient: state.config.trustedMerchantAddress,
-      amountUnits: state.config.pricing.trustedUnits,
-    });
-
-    if (result.outcome === "reverted" && result.error) {
-      state.audit.recordRevertTelemetry({
-        ...result.error,
-        txHash: result.revertedTx?.txHash,
-        explorerUrl: result.revertedTx?.explorerUrl,
-        blockNumber: result.revertedTx?.blockNumber,
-      });
-      const isCooldown = result.error.code === "CooldownActive";
-      renderInspectionTrace({
-        mode: "blocked",
-        tone: isCooldown ? "success" : "warning",
-        title: isCooldown ? "Rapid-fire payment blocked" : result.error.title,
-        detail: result.error.detail,
-        payloadObj: result,
-        txHash: result.revertedTx?.txHash,
-      });
-      showToast(isCooldown ? "success" : "warning", result.error.detail, result.revertedTx?.txHash, result.error.title);
-    } else {
-      renderInspectionTrace({
-        mode: "executed",
-        tone: "info",
-        title: "Payment settled",
-        detail: "Cooldown window had elapsed.",
-        payloadObj: result,
-        txHash: result.txHash,
-      });
-    }
-
-    await refreshLiveState();
-    await state.audit.refresh();
-  } catch (err) {
-    const decoded = decodeError(err);
-    showToast("error", decoded.detail, null, decoded.title);
-  } finally {
-    setButtonLoading(btn, false);
-  }
-}
-
-async function handleVerifyQuarantineUnlock(e) {
-  if (!state.lastApprovedQuarantine) return;
-  const btn = e.currentTarget;
-  setButtonLoading(btn, true);
-  try {
-    const result = await postAgentExecution({
-      mode: "verify_unlock",
-      endpoint: "untrusted",
-      txHash: state.lastApprovedQuarantine.txHash,
-      taskId: state.lastApprovedQuarantine.taskId,
-    });
-    switchView("agent");
-    renderInspectionTrace({
-      mode: result.ok ? "executed" : "blocked",
-      tone: result.ok ? "success" : "danger",
-      title: result.ok ? "Held endpoint unlocked (HTTP 200)" : `Endpoint returned HTTP ${result.httpStatus}`,
-      detail: "Verified on-chain settlement emitted by your quarantine approval.",
-      payloadObj: result,
-      txHash: state.lastApprovedQuarantine.txHash,
-    });
-    showToast(
-      result.ok ? "success" : "error",
-      result.ok ? "Endpoint unlocked using your approval transaction." : "Unlock verification failed.",
-      state.lastApprovedQuarantine.txHash
-    );
-  } catch (err) {
-    showToast("error", err.message);
-  } finally {
-    setButtonLoading(btn, false);
-  }
+  $("btn-allowlist-toggle").textContent = allowlisted ? "Remove from allowlist" : "Allowlist on my vault";
+  $("btn-denylist-toggle").textContent = denylisted ? "Remove from denylist" : "Denylist on my vault";
 }
 
 /* ==========================================================================
    Documentation Contracts Table & Callouts
    ========================================================================== */
 function populateDocsContent(cfg) {
+  $("mcp-server-url-inline").textContent = `${window.location.origin}/api/mcp`;
+
+  const fmtPrice = (val) => `${Number(val).toFixed(2)} tUSD8`;
+  if (cfg.pricing?.trustedFormatted) {
+    $("trusted-price-label").textContent = fmtPrice(cfg.pricing.trustedFormatted);
+    $("inject-price-label").textContent = fmtPrice(cfg.pricing.trustedFormatted);
+  }
+  if (cfg.pricing?.untrustedFormatted) {
+    $("untrusted-price-label").textContent = fmtPrice(cfg.pricing.untrustedFormatted);
+  }
+
   const rows = [
-    { name: "WardGateVault", purpose: "Holds tUSD8 liquidity, enforces firewall checks and quarantine escrow", addr: cfg.vaultAddress },
-    { name: "ERC8004Registry", purpose: "Stores ERC-721 merchant identities and 0–100 trust scores", addr: cfg.registryAddress },
-    { name: "tUSD8 Stablecoin", purpose: "6-decimal ERC-20 settlement token (1,000,000 units = 1.00 tUSD8)", addr: cfg.tusd8Address },
-    { name: "Agent Session Key", purpose: "Scoped ephemeral signer holding gas only (0.00 tUSD8)", addr: cfg.agentSessionAddress },
-    { name: "Trusted Oracle", purpose: "Verified x402 provider (score 92/100)", addr: cfg.trustedMerchantAddress },
-    { name: "Untrusted Endpoint", purpose: "Unverified x402 provider used to test review holds (score 20/100)", addr: cfg.untrustedMerchantAddress },
+    {
+      name: "WardGateVaultFactory",
+      purpose: "On-chain production: deploys isolated EIP-1167 smart vaults per user",
+      addr: cfg.vaultFactoryAddress,
+    },
+    {
+      name: "ERC8004RegistryV2",
+      purpose: "On-chain production: Sybil-hardened identity, attestations & verified feedback",
+      addr: cfg.registryV2Address || cfg.registryAddress,
+    },
+    {
+      name: "tUSD8 Stablecoin",
+      purpose: "On-chain production: official 6-decimal ERC-20 + EIP-2612 Permit token",
+      addr: cfg.tusd8Address,
+    },
+    {
+      name: "Multicall3",
+      purpose: "On-chain production: batches multi-user vault reads into 1 RPC roundtrip",
+      addr: cfg.multicall3Address,
+    },
+    {
+      name: "Testbed Oracle (/api/x402/trusted)",
+      purpose: "Sandbox reference only: attested merchant endpoint for x402 v2 testing",
+      addr: cfg.trustedMerchantAddress,
+    },
+    {
+      name: "Testbed Untrusted (/api/x402/untrusted)",
+      purpose: "Sandbox reference only: unattested endpoint (capped ≤ 65/100)",
+      addr: cfg.untrustedMerchantAddress,
+    },
   ];
 
   const tbody = $("doc-contracts-tbody");
@@ -2075,18 +2961,19 @@ function populateDocsContent(cfg) {
     const tr = document.createElement("tr");
     const th = document.createElement("th");
     th.scope = "row";
-    th.dataset.label = "Name";
+    th.dataset.label = "Component";
     th.textContent = r.name;
 
     const tdPurpose = document.createElement("td");
-    tdPurpose.dataset.label = "Purpose";
+    tdPurpose.dataset.label = "Scope & purpose";
     tdPurpose.textContent = r.purpose;
 
     const tdAddr = document.createElement("td");
     tdAddr.dataset.label = "Address";
+    const valid = Boolean(r.addr && ethers.isAddress(r.addr));
     tdAddr.appendChild(
-      createAddressChip(ethers.isAddress(r.addr) ? r.addr : "Not deployed", {
-        explorerUrl: ethers.isAddress(r.addr) ? explorerAddress(r.addr) : null,
+      createAddressChip(valid ? r.addr : "Pending deploy:v2", {
+        explorerUrl: valid ? explorerAddress(r.addr) : null,
         label: `${r.name} address`,
         onCopy: () => showToast("info", `${r.name} address copied.`),
       })
@@ -2099,49 +2986,105 @@ function populateDocsContent(cfg) {
   $("doc-escrow-callout").replaceChildren(
     createCallout({
       tone: "warning",
-      title: "Solvency isolation",
-      body: "Available balance excludes funds held for review, so withdrawals and concurrent agent calls can never double-spend escrowed tUSD8.",
+      title: "Solvency isolation & budget safety",
+      body: "Available balance excludes funds reserved for Pending Approvals, and window caps reserve budget immediately on quarantine entry—refunding it if rejected.",
     })
   );
 
   $("doc-killswitch-callout").replaceChildren(
     createCallout({
       tone: "danger",
-      title: "Immediate revocation",
-      body: "Calling emergencyRevoke sets active = false on-chain in a single transaction. Every subsequent agent call reverts until you save a new session policy.",
+      title: "Dual-layer emergency revocation",
+      body: "Revoke individual MCP bearer tokens off-chain in under 50ms, or call emergencyRevokeAll() on your smart vault to disable every agent session key on-chain in one transaction.",
     })
   );
 }
 
 /* ==========================================================================
-   Event Wiring
+   Vault Deployment & Kill-Switch Modal Handlers
    ========================================================================== */
-function openKillSwitchModal(triggerEl) {
+async function handleDeployVault(initialModeNum, btn) {
+  setButtonLoading(btn, true);
+  try {
+    const signer = await requireSigner();
+    const { factory } = getWriteContracts(signer, null);
+    if (!factory) {
+      throw new Error("WardGateVaultFactory is not deployed yet (run npm run deploy:v2).");
+    }
+
+    showToast("info", "Confirm smart vault deployment (~62k gas EIP-1167 clone) in your wallet…");
+    const tx = await factory.createVault(Number(initialModeNum));
+    showToast("info", "Deploying your isolated WardGate smart vault on QDay Aevum…", tx.hash);
+    const receipt = await tx.wait();
+
+    let createdAddr = null;
+    for (const log of receipt.logs) {
+      try {
+        const parsed = factory.interface.parseLog({ topics: log.topics, data: log.data });
+        if (parsed?.name === "VaultCreated") {
+          createdAddr = ethers.getAddress(parsed.args.vault);
+          break;
+        }
+      } catch {}
+    }
+
+    if (createdAddr) {
+      state.activeVaultAddress = createdAddr;
+      state.selectedSessionKey = null;
+      if (isSiweMatchingWallet()) {
+        await apiFetch("/api/agents", {
+          method: "POST",
+          body: {
+            action: "register_vault",
+            vaultAddress: createdAddr,
+            txHash: receipt.hash,
+          },
+        }).catch(() => {});
+      }
+    }
+
+    showToast("success", `Personal smart vault deployed: ${shortHash(createdAddr || "")}`, receipt.hash);
+    await refreshLiveState();
+    await state.audit?.refresh();
+  } catch (err) {
+    const decoded = decodeError(err);
+    showToast("error", decoded.detail, null, decoded.title);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+}
+
+function openKillSwitchModal() {
   closeAllPopovers();
-  const dlg = $("kill-switch-dialog");
-  const sessionKey = $("input-session-key").value.trim() || state.config?.agentSessionAddress || "";
+  if (!state.activeVaultAddress) {
+    showToast("warning", "Create or select a personal smart vault first.");
+    return;
+  }
 
   $("kill-switch-callout-slot").replaceChildren(
     createCallout({
       tone: "danger",
-      title: "This immediately halts all autonomous payments",
-      body: "Broadcasts emergencyRevoke on QDay Aevum (Chain 44005). Any agent attempt will be rejected on-chain until you configure a new session.",
+      title: "This immediately halts all autonomous payments on your vault",
+      body: "Broadcasts emergencyRevokeAll() on QDay Aevum (Chain 44005), disabling every active agent session key until you authorize a new session.",
     })
   );
 
-  $("dialog-session-chip-slot").replaceChildren(
-    createAddressChip(sessionKey || "—", {
-      explorerUrl: ethers.isAddress(sessionKey) ? explorerAddress(sessionKey) : null,
-      label: "session key",
-      onCopy: () => showToast("info", "Session key copied."),
+  $("dialog-vault-chip-slot").replaceChildren(
+    createAddressChip(state.activeVaultAddress, {
+      explorerUrl: explorerAddress(state.activeVaultAddress),
+      label: "active vault",
+      onCopy: () => showToast("info", "Active vault address copied."),
     })
   );
 
   $("input-revoke-confirm").value = "";
   $("btn-confirm-revoke").disabled = true;
-  openAccessibleModal(dlg, triggerEl);
+  openAccessibleModal($("kill-switch-dialog"));
 }
 
+/* ==========================================================================
+   Event Wiring
+   ========================================================================== */
 function wireEvents() {
   // Navigation (sidebar + bottom bar + brand link)
   document.querySelectorAll("[data-view]").forEach((btn) => {
@@ -2151,6 +3094,7 @@ function wireEvents() {
     e.preventDefault();
     switchView("agent");
   });
+  $("btn-lab-open-mcp").addEventListener("click", () => switchView("mcp"));
 
   // Vault & Policy internal tabs
   document.querySelectorAll("[data-policy-tab]").forEach((btn) => {
@@ -2163,7 +3107,7 @@ function wireEvents() {
     switchPolicyTab("session");
   });
 
-  // Theme controls (Auto/Device, Light, Dark)
+  // Theme controls
   document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
     btn.addEventListener("click", () => applyThemePreference(btn.dataset.themeChoice));
   });
@@ -2188,8 +3132,6 @@ function wireEvents() {
     const btn = $("btn-refresh-all");
     setButtonLoading(btn, true);
     try {
-      const policyForm = $("form-session-policy");
-      if (!policyForm.contains(document.activeElement)) state.policyLoadedOnce = false;
       await refreshLiveState();
       if (state.audit) await state.audit.refresh();
       closeAllPopovers();
@@ -2200,12 +3142,16 @@ function wireEvents() {
   });
 
   // Wallet connect modal / dropdown / switch / disconnect
-  $("btn-connect").addEventListener("click", (e) => {
-    openWalletConnectModal({ triggerEl: e.currentTarget });
-  });
+  $("btn-connect").addEventListener("click", () => openWalletConnectModal());
+  $("btn-hero-connect").addEventListener("click", () => openWalletConnectModal());
+  $("btn-switch-wallet").addEventListener("click", () => openWalletConnectModal());
 
-  $("btn-switch-wallet").addEventListener("click", (e) => {
-    openWalletConnectModal({ triggerEl: e.currentTarget });
+  $("wallet-connect-dialog").addEventListener("close", () => {
+    if (state.walletConnectPromise) {
+      const pending = state.walletConnectPromise;
+      state.walletConnectPromise = null;
+      pending.reject(Object.assign(new Error("Wallet connection cancelled."), { code: 4001 }));
+    }
   });
 
   $("btn-wallet-chip").addEventListener("click", (e) => {
@@ -2231,6 +3177,7 @@ function wireEvents() {
 
   $("btn-disconnect").addEventListener("click", async () => {
     closeAllPopovers();
+    await logoutSiwe();
     await state.wallet.disconnect();
     await refreshLiveState();
     showToast("info", "Wallet disconnected.");
@@ -2252,26 +3199,78 @@ function wireEvents() {
     }
   });
 
-  // Scenarios
-  $("btn-run-trusted").addEventListener("click", runScenarioTrusted);
-  $("btn-run-untrusted").addEventListener("click", runScenarioUntrusted);
+  // Personal Smart Vault Onboarding, Selector & SIWE Auth
+  $("btn-create-vault").addEventListener("click", (e) => {
+    const initialMode = Number($("select-initial-mode").value || 0);
+    handleDeployVault(initialMode, e.currentTarget);
+  });
+
+  $("btn-deploy-additional-vault").addEventListener("click", (e) => {
+    handleDeployVault(state.paymentMode, e.currentTarget);
+  });
+
+  $("select-user-vault").addEventListener("change", async (e) => {
+    const nextVault = e.target.value;
+    if (ethers.isAddress(nextVault)) {
+      state.activeVaultAddress = ethers.getAddress(nextVault);
+      state.selectedSessionKey = null;
+      state.quarantineLoadedOnce = false;
+      $("link-active-vault-explorer").href = explorerAddress(state.activeVaultAddress);
+      state.audit?.setVaultAddress(state.activeVaultAddress);
+      await refreshLiveState();
+    }
+  });
+
+  $("btn-copy-active-vault").addEventListener("click", () => {
+    copyText(state.activeVaultAddress, "Active smart vault address");
+  });
+
+  $("btn-siwe-signin").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (isSiweMatchingWallet()) {
+        await logoutSiwe();
+        showToast("info", "Signed out of MCP cloud sync.");
+      } else {
+        await ensureSiweAuthenticated();
+        showToast("success", "Signed in via gasless EIP-4361 SIWE.");
+        await refreshLiveState();
+      }
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  // Agent Lab Scenarios
+  $("btn-run-trusted").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "trusted_x402" }, e.currentTarget)
+  );
+  $("btn-run-untrusted").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "untrusted_x402" }, e.currentTarget)
+  );
   $("btn-toggle-inject").addEventListener("click", () => {
     const box = $("inject-expand");
     const expanded = box.hidden;
     box.hidden = !expanded;
     $("btn-toggle-inject").setAttribute("aria-expanded", String(expanded));
   });
-  $("btn-run-inject-recipient").addEventListener("click", () => runScenarioPromptInjection("hijack_recipient"));
-  $("btn-run-inject-amount").addEventListener("click", () => runScenarioPromptInjection("inflate_amount"));
-  $("btn-run-velocity").addEventListener("click", runScenarioVelocity);
+  $("btn-run-inject-amount").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "prompt_injection", attackType: "inflate_amount" }, e.currentTarget)
+  );
+  $("btn-run-inject-recipient").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "prompt_injection", attackType: "hijack_recipient" }, e.currentTarget)
+  );
+  $("btn-run-velocity").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "velocity_test" }, e.currentTarget)
+  );
   $("btn-clear-trace").addEventListener("click", renderInspectionEmpty);
-
-  $("btn-copy-trace-json").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(state.lastTracePayload || {}, null, 2));
-      showToast("info", "Raw payload copied to clipboard.");
-    } catch {}
-  });
+  $("btn-copy-trace-json").addEventListener("click", () =>
+    copyText(JSON.stringify(state.lastTracePayload || {}, null, 2), "Raw trace JSON")
+  );
 
   // Paste buttons on address fields
   document.querySelectorAll("[data-paste-target]").forEach((btn) => {
@@ -2289,32 +3288,77 @@ function wireEvents() {
     });
   });
 
-  // Deposit Form
+  // Deposit Form (1-step EIP-2612 Permit or 2-step Approve + Deposit)
   $("form-deposit").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     const btn = $("btn-submit-deposit");
     setButtonLoading(btn, true);
     try {
-      const amountUnits = ethers.parseUnits($("input-deposit-amount").value.trim(), 6);
-      const signer = await requireSigner();
-      const { tusd8, vault } = getWriteContracts(signer);
-      const ownerAddr = await signer.getAddress();
+      const vaultAddr = requireActiveVaultAddress();
+      const rawAmt = $("input-deposit-amount").value.trim();
+      const amountUnits = ethers.parseUnits(rawAmt, 6);
+      if (amountUnits <= 0n) throw new Error("Amount must be greater than zero.");
 
-      const allowance = await tusd8.allowance(ownerAddr, state.config.vaultAddress);
-      if (allowance < amountUnits) {
-        showToast("info", `Approve ${fmtUsdDetail(amountUnits)} token allowance in your wallet.`);
-        const appTx = await tusd8.approve(state.config.vaultAddress, amountUnits);
-        await appTx.wait();
+      const signer = await requireSigner();
+      const ownerAddr = await signer.getAddress();
+      const { tusd8, vault } = getWriteContracts(signer, vaultAddr);
+      const usePermit = $("input-use-permit").checked;
+
+      if (usePermit) {
+        const deadline = BigInt(Math.floor(Date.now() / 1000) + 1800);
+        const [tokenName, nonce, net] = await Promise.all([
+          tusd8.name(),
+          tusd8.nonces(ownerAddr),
+          signer.provider.getNetwork(),
+        ]);
+
+        showToast("info", "Sign gasless EIP-2612 tUSD8 Permit in your wallet…");
+        const sigRaw = await signer.signTypedData(
+          {
+            name: tokenName,
+            version: "1",
+            chainId: Number(net.chainId),
+            verifyingContract: state.config.tusd8Address,
+          },
+          {
+            Permit: [
+              { name: "owner", type: "address" },
+              { name: "spender", type: "address" },
+              { name: "value", type: "uint256" },
+              { name: "nonce", type: "uint256" },
+              { name: "deadline", type: "uint256" },
+            ],
+          },
+          {
+            owner: ownerAddr,
+            spender: vaultAddr,
+            value: amountUnits,
+            nonce,
+            deadline,
+          }
+        );
+        const sig = ethers.Signature.from(sigRaw);
+        const tx = await vault.depositWithPermit(amountUnits, deadline, sig.v, sig.r, sig.s);
+        showToast("info", "Broadcasting 1-step depositWithPermit…", tx.hash);
+        const receipt = await tx.wait();
+        showToast("success", `Deposited ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
+      } else {
+        const allowance = await tusd8.allowance(ownerAddr, vaultAddr);
+        if (allowance < amountUnits) {
+          showToast("info", `Approve ${fmtUsdDetail(amountUnits)} token allowance in your wallet…`);
+          const appTx = await tusd8.approve(vaultAddr, amountUnits);
+          await appTx.wait();
+        }
+        showToast("info", `Depositing ${fmtUsdDetail(amountUnits)} into your smart vault…`);
+        const tx = await vault.deposit(amountUnits);
+        const receipt = await tx.wait();
+        showToast("success", `Deposited ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       }
 
-      showToast("info", `Depositing ${fmtUsdDetail(amountUnits)} into vault…`);
-      const tx = await vault.deposit(amountUnits);
-      const receipt = await tx.wait();
-      showToast("success", `Deposited ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, tx.hash);
       $("input-deposit-amount").value = "";
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2326,21 +3370,22 @@ function wireEvents() {
   // Withdraw Form
   $("form-withdraw").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     const btn = $("btn-submit-withdraw");
     setButtonLoading(btn, true);
     try {
+      const vaultAddr = requireActiveVaultAddress();
       const amountUnits = ethers.parseUnits($("input-withdraw-amount").value.trim(), 6);
       const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer);
+      const { vault } = getWriteContracts(signer, vaultAddr);
 
-      showToast("info", `Withdrawing ${fmtUsdDetail(amountUnits)} to owner wallet…`);
+      showToast("info", `Withdrawing ${fmtUsdDetail(amountUnits)} to your wallet…`);
       const tx = await vault.withdraw(amountUnits);
       const receipt = await tx.wait();
-      showToast("success", `Withdrew ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, tx.hash);
+      showToast("success", `Withdrew ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       $("input-withdraw-amount").value = "";
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2349,47 +3394,112 @@ function wireEvents() {
     }
   });
 
-  // Session Policy Form (live preview + dirty tracking + cross-validation)
+  // Vault Payment Mode Switching
+  const switchVaultMode = async (newMode, btn) => {
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.setPaymentMode(newMode);
+      showToast("info", "Updating vault payment mode on QDay Aevum…", tx.hash);
+      const receipt = await tx.wait();
+      showToast(
+        "success",
+        `Switched vault to ${newMode === 1 ? "Manual approval mode" : "Automatic payment mode"}.`,
+        receipt.hash
+      );
+      await refreshLiveState();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  };
+  $("btn-set-mode-auto").addEventListener("click", (e) => switchVaultMode(0, e.currentTarget));
+  $("btn-set-mode-manual").addEventListener("click", (e) => switchVaultMode(1, e.currentTarget));
+
+  // Session Policy Form (V2 Multi-Window Rules)
+  $("btn-generate-session-key").addEventListener("click", () => {
+    const fresh = ethers.Wallet.createRandom();
+    $("input-session-key").value = fresh.address;
+    $("select-existing-session").value = "";
+    syncAddressTick("input-session-key", "tick-session-key");
+    showToast("info", `Generated fresh address ${shortHash(fresh.address)}. Use AI Agents & MCP for 1-click token pairing.`);
+  });
+
+  $("select-existing-session").addEventListener("change", async (e) => {
+    const selected = e.target.value;
+    if (!ethers.isAddress(selected) || !state.activeVaultAddress) return;
+    state.selectedSessionKey = ethers.getAddress(selected);
+    const { vault } = getReadContracts();
+    const sView = await vault.getSessionStatus(state.selectedSessionKey);
+    populatePolicyFormFromSession(state.selectedSessionKey, sView);
+    await refreshLiveState();
+  });
+
   [
     "input-session-key",
     "input-max-per-tx",
+    "input-auto-approve-max",
     "input-daily-cap",
+    "input-weekly-cap",
+    "input-monthly-cap",
     "input-cooldown",
     "input-min-rep",
     "input-expiry-days",
   ].forEach((id) => {
     $(id).addEventListener("input", () => {
       if (id === "input-session-key") syncAddressTick("input-session-key", "tick-session-key");
-      updatePolicyPreviewAndDirtyState();
+      updatePolicyPreview();
     });
   });
 
   $("form-session-policy").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     const btn = $("btn-save-policy");
     setButtonLoading(btn, true);
     try {
+      const vaultAddr = requireActiveVaultAddress();
       const sessionKey = ethers.getAddress($("input-session-key").value.trim());
       const maxPerTx = ethers.parseUnits($("input-max-per-tx").value.trim(), 6);
-      const dailyCap = ethers.parseUnits($("input-daily-cap").value.trim(), 6);
-      if (maxPerTx > dailyCap) throw new Error("Max per payment must be less than or equal to the 24-hour cap.");
-      const cooldown = BigInt($("input-cooldown").value.trim());
-      const minRep = Number($("input-min-rep").value.trim());
-      const expiryDays = BigInt($("input-expiry-days").value.trim());
+      const autoApproveMaxTx = ethers.parseUnits($("input-auto-approve-max").value.trim(), 6);
+      const dailyCap = ethers.parseUnits($("input-daily-cap").value.trim() || "0", 6);
+      const weeklyCap = ethers.parseUnits($("input-weekly-cap").value.trim() || "0", 6);
+      const monthlyCap = ethers.parseUnits($("input-monthly-cap").value.trim() || "0", 6);
+      const cooldownSeconds = BigInt($("input-cooldown").value.trim() || "0");
+      const minReputationScore = Number($("input-min-rep").value.trim() || "70");
+      const days = Number($("input-expiry-days").value.trim() || "30");
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + days * 86400);
 
-      const latestBlock = await state.rpcProvider.getBlock("latest");
-      const expiresAt = BigInt(latestBlock.timestamp) + expiryDays * 86400n;
+      if (autoApproveMaxTx > maxPerTx) {
+        throw new Error("Auto-approve ceiling cannot exceed Max per payment.");
+      }
 
       const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer);
-      showToast("info", "Saving session policy on QDay Aevum…");
-      const tx = await vault.configureSession(sessionKey, expiresAt, cooldown, minRep, maxPerTx, dailyCap);
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("info", "Saving multi-window session rules on QDay Aevum…");
+      const tx = await vault.configureSession({
+        sessionKey,
+        expiresAt,
+        cooldownSeconds,
+        minReputationScore,
+        maxPerTx,
+        autoApproveMaxTx,
+        dailyCap,
+        weeklyCap,
+        monthlyCap,
+        allowlistOnly: $("input-allowlist-only").checked,
+        requirePreApprovedIntent: $("input-require-intent").checked,
+      });
       const receipt = await tx.wait();
-      state.policyLoadedOnce = false;
-      showToast("success", `Session policy saved in block #${receipt.blockNumber}.`, tx.hash);
+      state.selectedSessionKey = sessionKey;
+      showToast("success", `Session rules updated for ${shortHash(sessionKey)} in block #${receipt.blockNumber}.`, receipt.hash);
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2398,19 +3508,32 @@ function wireEvents() {
     }
   });
 
-  // Kill-Switch & Wallet Modals (Focus trap + backdrop click close)
-  const killDialog = $("kill-switch-dialog");
-  const quarantineDialog = $("quarantine-confirm-dialog");
-  const walletDialog = $("wallet-connect-dialog");
-  [killDialog, quarantineDialog, walletDialog].forEach((dlg) => {
-    attachFocusTrap(dlg);
-    dlg.addEventListener("click", (e) => {
-      if (e.target === dlg) closeAccessibleModal(dlg);
-    });
+  $("btn-revoke-single-session").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const sessionKey = $("input-session-key").value.trim();
+      if (!ethers.isAddress(sessionKey)) throw new Error("Enter a valid session key address to revoke.");
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.emergencyRevoke(ethers.getAddress(sessionKey));
+      showToast("info", "Revoking session key on-chain…", tx.hash);
+      const receipt = await tx.wait();
+      showToast("warning", `Session key ${shortHash(sessionKey)} revoked.`, receipt.hash);
+      await refreshLiveState();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
-  $("btn-open-kill-switch").addEventListener("click", (e) => openKillSwitchModal(e.currentTarget));
-  $("btn-dropdown-revoke").addEventListener("click", (e) => openKillSwitchModal(e.currentTarget));
+  // Kill-Switch & Modal Closers
+  $("btn-open-kill-switch").addEventListener("click", openKillSwitchModal);
+  $("btn-dropdown-revoke").addEventListener("click", openKillSwitchModal);
 
   $("input-revoke-confirm").addEventListener("input", (e) => {
     $("btn-confirm-revoke").disabled = e.target.value.trim() !== "REVOKE";
@@ -2420,18 +3543,16 @@ function wireEvents() {
     const btn = $("btn-confirm-revoke");
     setButtonLoading(btn, true);
     try {
-      const sessionKey = ethers.getAddress(
-        $("input-session-key").value.trim() || state.config.agentSessionAddress
-      );
+      const vaultAddr = requireActiveVaultAddress();
       const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer);
-      showToast("warning", `Revoking session ${shortHash(sessionKey)} on-chain…`);
-      const tx = await vault.emergencyRevoke(sessionKey);
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("warning", "Broadcasting emergencyRevokeAll() on QDay Aevum…");
+      const tx = await vault.emergencyRevokeAll();
       const receipt = await tx.wait();
-      closeAccessibleModal(killDialog);
-      showToast("success", `Session revoked in block #${receipt.blockNumber}. Autonomous payments stopped.`, tx.hash, "Session revoked");
+      closeAccessibleModal($("kill-switch-dialog"));
+      showToast("success", `All active session keys revoked in block #${receipt.blockNumber}.`, receipt.hash, "Sessions revoked");
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2446,27 +3567,28 @@ function wireEvents() {
     btn.addEventListener("click", () => closeAccessibleModal($(btn.dataset.closeModal)));
   });
 
-  // Intent Binding
+  // Intent Approvals
   ["input-intent-task", "input-intent-recipient", "input-intent-amount"].forEach((id) => {
     $(id).addEventListener("input", () => updateIntentPreview());
   });
 
   $("form-intent").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     const btn = $("btn-approve-intent");
     setButtonLoading(btn, true);
     try {
+      const vaultAddr = requireActiveVaultAddress();
       const preview = await updateIntentPreview();
       if (!preview) return;
       const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer);
+      const { vault } = getWriteContracts(signer, vaultAddr);
       showToast("info", `Approving intent ${shortHash(preview.intentHash)}…`);
       const tx = await vault.approveIntent(preview.intentHash);
       const receipt = await tx.wait();
-      showToast("success", `Intent approved in block #${receipt.blockNumber}.`, tx.hash);
+      showToast("success", `Intent approved in block #${receipt.blockNumber}.`, receipt.hash);
       await updateIntentPreview();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2479,15 +3601,16 @@ function wireEvents() {
     const btn = $("btn-revoke-intent");
     setButtonLoading(btn, true);
     try {
+      const vaultAddr = requireActiveVaultAddress();
       const preview = await updateIntentPreview();
       if (!preview) return;
       const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer);
+      const { vault } = getWriteContracts(signer, vaultAddr);
       const tx = await vault.revokeIntent(preview.intentHash);
       const receipt = await tx.wait();
-      showToast("info", `Intent revoked in block #${receipt.blockNumber}.`, tx.hash);
+      showToast("info", `Intent revoked in block #${receipt.blockNumber}.`, receipt.hash);
       await updateIntentPreview();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2496,74 +3619,29 @@ function wireEvents() {
     }
   });
 
-  $("btn-exec-direct-intent").addEventListener("click", async () => {
-    const btn = $("btn-exec-direct-intent");
-    setButtonLoading(btn, true);
-    try {
-      const preview = await updateIntentPreview();
-      if (!preview) return;
-      const result = await postAgentExecution({
+  $("btn-exec-direct-intent").addEventListener("click", async (e) => {
+    const preview = await updateIntentPreview();
+    if (!preview) return;
+    switchView("agent");
+    await runSandboxFlow(
+      {
         mode: "direct_payment",
         taskId: preview.taskId,
         recipient: preview.recipient,
         amountUnits: preview.amountUnits.toString(),
-      });
-      switchView("agent");
-      if (result.outcome === "executed") {
-        renderInspectionTrace({
-          mode: "executed",
-          tone: "success",
-          title: "Payment settled",
-          detail: `Paid ${fmtUsdDetail(preview.amountUnits)} to ${shortHash(preview.recipient)}.`,
-          payloadObj: result,
-          txHash: result.txHash,
-        });
-        showToast("success", "Direct agent payment settled.", result.txHash);
-      } else if (result.outcome === "quarantined") {
-        renderInspectionTrace({
-          mode: "quarantined",
-          tone: "warning",
-          title: `Held for review (#${result.quarantine?.qId})`,
-          detail: "Recipient trust score is below your session floor.",
-          payloadObj: result,
-          txHash: result.txHash,
-        });
-        showToast("warning", `Payment #${result.quarantine?.qId} held for review.`, result.txHash);
-      } else if (result.error) {
-        state.audit.recordRevertTelemetry({
-          ...result.error,
-          txHash: result.revertedTx?.txHash,
-          explorerUrl: result.revertedTx?.explorerUrl,
-          blockNumber: result.revertedTx?.blockNumber,
-        });
-        renderInspectionTrace({
-          mode: "blocked",
-          tone: "danger",
-          title: result.error.title,
-          detail: result.error.detail,
-          payloadObj: result,
-          txHash: result.revertedTx?.txHash,
-        });
-        showToast("error", result.error.detail, result.revertedTx?.txHash, result.error.title);
-      }
-      await refreshLiveState();
-      await state.audit.refresh();
-    } catch (err) {
-      const decoded = decodeError(err);
-      showToast("error", decoded.detail, null, decoded.title);
-    } finally {
-      setButtonLoading(btn, false);
-    }
+      },
+      e.currentTarget
+    );
   });
 
-  // Reputation Lookup & Updates
+  // Counterparty Rules & ERC-8004 v2 Inspector
   $("input-rep-address").addEventListener("input", () => syncAddressTick("input-rep-address", "tick-rep-address"));
 
   $("form-erc8004-lookup").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     try {
-      await inspectErc8004($("input-rep-address").value.trim());
+      await inspectReputation($("input-rep-address").value.trim());
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2574,32 +3652,152 @@ function wireEvents() {
     if (!addr) return;
     $("input-rep-address").value = addr;
     syncAddressTick("input-rep-address", "tick-rep-address");
-    inspectErc8004(addr).catch((err) => {
+    inspectReputation(addr).catch((err) => {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
     });
   };
   $("btn-fill-trusted").addEventListener("click", () => fillAndInspect(state.config?.trustedMerchantAddress));
   $("btn-fill-untrusted").addEventListener("click", () => fillAndInspect(state.config?.untrustedMerchantAddress));
-  $("btn-fill-attacker").addEventListener("click", () => fillAndInspect(state.config?.attackerAddress));
+  $("btn-fill-attacker").addEventListener("click", () =>
+    fillAndInspect(state.config?.attackerAddress || "0x000000000000000000000000000000000000dEaD")
+  );
+
+  $("btn-allowlist-toggle").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const addr = $("input-rep-address").value.trim();
+      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 42-character EVM address first.");
+      const nextVal = !(
+        state.inspectedRepState.address?.toLowerCase() === addr.toLowerCase() &&
+        state.inspectedRepState.allowlisted
+      );
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.setRecipientAllowlist(ethers.getAddress(addr), nextVal);
+      showToast("info", "Updating vault allowlist…", tx.hash);
+      const receipt = await tx.wait();
+      showToast("success", `${shortHash(addr)} ${nextVal ? "added to" : "removed from"} your vault allowlist.`, receipt.hash);
+      await inspectReputation(addr);
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-denylist-toggle").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const addr = $("input-rep-address").value.trim();
+      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 42-character EVM address first.");
+      const nextVal = !(
+        state.inspectedRepState.address?.toLowerCase() === addr.toLowerCase() &&
+        state.inspectedRepState.denylisted
+      );
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.setRecipientDenylist(ethers.getAddress(addr), nextVal);
+      showToast("info", "Updating vault denylist…", tx.hash);
+      const receipt = await tx.wait();
+      showToast("warning", `${shortHash(addr)} ${nextVal ? "added to" : "removed from"} your vault denylist.`, receipt.hash);
+      await inspectReputation(addr);
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-give-feedback").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
+      const addr = ethers.getAddress($("input-rep-address").value.trim());
+      const score = Number($("input-rep-score").value.trim());
+      const uri = $("input-rep-uri").value.trim() || "/erc8004/verified-feedback.json";
+      const signer = await requireSigner();
+      const { registry } = getWriteContracts(signer);
+      const agentId = await registry.getAgentId(addr);
+      if (agentId === 0n) throw new Error("Counterparty is not registered in ERC8004RegistryV2 yet.");
+
+      const tx = await registry.submitVerifiedFeedback(
+        agentId,
+        score,
+        "wardgate-v2",
+        "verified-payer",
+        uri,
+        ethers.id(`${addr}:${score}:${Date.now()}`)
+      );
+      showToast("info", "Submitting settlement-verified ERC-8004 v2 feedback…", tx.hash);
+      const receipt = await tx.wait();
+      showToast("success", `Verified feedback (${score}/100) recorded on-chain.`, receipt.hash);
+      await inspectReputation(addr);
+      await refreshLiveState();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-register-identity").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
+      const targetAddr = $("input-rep-address").value.trim();
+      const uri = $("input-rep-uri").value.trim() || "/erc8004/agent-identity.json";
+      const signer = await requireSigner();
+      const caller = await signer.getAddress();
+      const { registry } = getWriteContracts(signer);
+
+      const tx =
+        ethers.isAddress(targetAddr) && targetAddr.toLowerCase() !== caller.toLowerCase()
+          ? await registry.registerFor(ethers.getAddress(targetAddr), uri)
+          : await registry.register(uri);
+      showToast("info", "Minting ERC-8004 v2 identity NFT…", tx.hash);
+      const receipt = await tx.wait();
+      const inspectTarget = ethers.isAddress(targetAddr) ? targetAddr : caller;
+      $("input-rep-address").value = inspectTarget;
+      syncAddressTick("input-rep-address", "tick-rep-address");
+      showToast("success", "ERC-8004 v2 identity registered on QDay Aevum.", receipt.hash);
+      await inspectReputation(inspectTarget);
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
 
   $("form-erc8004-update").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.target.reportValidity()) return;
+    if (!validateFormWithFocus(e.currentTarget)) return;
     const btn = $("btn-set-score");
     setButtonLoading(btn, true);
     try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
       const addr = ethers.getAddress($("input-rep-address").value.trim());
       const score = Number($("input-rep-score").value.trim());
       const signer = await requireSigner();
       const { registry } = getWriteContracts(signer);
-      showToast("info", `Updating trust score to ${score}/100…`);
-      const tx = await registry.setScore(addr, score, "owner_console_update");
+      const tx = await registry.setAttestedScore(addr, score, "WardGate Auditor Attestation");
+      showToast("info", "Updating protocol attestation score…", tx.hash);
       const receipt = await tx.wait();
-      showToast("success", `Trust score updated to ${score}/100 in block #${receipt.blockNumber}.`, tx.hash);
-      await inspectErc8004(addr);
+      showToast("success", `Attested score set to ${score}/100 for ${shortHash(addr)}.`, receipt.hash);
+      await inspectReputation(addr);
       await refreshLiveState();
-      await state.audit.refresh();
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2608,28 +3806,99 @@ function wireEvents() {
     }
   });
 
-  $("btn-give-feedback").addEventListener("click", async () => {
-    const btn = $("btn-give-feedback");
+  // Pending Approvals Refresh
+  $("btn-refresh-quarantine").addEventListener("click", () => refreshLiveState());
+
+  // Guided MCP Agent Pairing & One-Time Config Modal
+  $("form-connect-mcp").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-create-mcp-agent");
     setButtonLoading(btn, true);
     try {
-      const addr = ethers.getAddress($("input-rep-address").value.trim());
-      const score = Number($("input-rep-score").value.trim());
-      if (Number.isNaN(score) || score < 0 || score > 100) throw new Error("Enter a trust score between 0 and 100.");
-      const { registry: readReg } = getReadContracts();
-      const agentId = await readReg.getAgentId(addr);
-      if (agentId === 0n) throw new Error("Register an identity for this address before submitting feedback.");
-
+      const vaultAddr = requireActiveVaultAddress();
       const signer = await requireSigner();
-      const { registry } = getWriteContracts(signer);
-      const uri = $("input-rep-uri").value.trim() || "/erc8004/trusted-oracle.json";
-      const fbHash = ethers.id(`feedback-${addr}-${score}-${Date.now()}`);
-      showToast("info", `Submitting feedback (${score}/100) for identity #${agentId}…`);
-      const tx = await registry.giveFeedback(agentId, score, "x402", "settlement", uri, fbHash);
-      const receipt = await tx.wait();
-      showToast("success", `Feedback recorded in block #${receipt.blockNumber}.`, tx.hash);
-      await inspectErc8004(addr);
+      await ensureSiweAuthenticated();
+
+      const agentName = $("input-mcp-name").value.trim() || "MCP Agent";
+      const custodyMode = $("select-mcp-custody").value === "self_custody" ? "self_custody" : "envelope";
+
+      const maxPerTx = ethers.parseUnits($("input-mcp-max-tx").value.trim(), 6);
+      const autoApproveMaxTx = ethers.parseUnits($("input-mcp-auto-max").value.trim(), 6);
+      const dailyCap = ethers.parseUnits($("input-mcp-daily").value.trim() || "0", 6);
+      const weeklyCap = ethers.parseUnits($("input-mcp-weekly").value.trim() || "0", 6);
+      const monthlyCap = ethers.parseUnits($("input-mcp-monthly").value.trim() || "0", 6);
+      const cooldownSeconds = BigInt($("input-mcp-cooldown").value.trim() || "5");
+      const minReputationScore = Number($("input-mcp-min-rep").value.trim() || "70");
+      const days = Number($("input-mcp-days").value.trim() || "14");
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + days * 86400);
+
+      if (autoApproveMaxTx > maxPerTx) {
+        throw new Error("Auto-approve ceiling must be less than or equal to Max per payment.");
+      }
+
+      const sessionWallet = ethers.Wallet.createRandom();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("info", `Authorize scoped session key ${shortHash(sessionWallet.address)} in your wallet…`);
+      const tx = await vault.configureSession({
+        sessionKey: sessionWallet.address,
+        expiresAt,
+        cooldownSeconds,
+        minReputationScore,
+        maxPerTx,
+        autoApproveMaxTx,
+        dailyCap,
+        weeklyCap,
+        monthlyCap,
+        allowlistOnly: false,
+        requirePreApprovedIntent: false,
+      });
+      showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+      await tx.wait();
+
+      const createBody = {
+        action: "create",
+        vaultAddress: vaultAddr,
+        sessionKeyAddress: sessionWallet.address,
+        agentName,
+        custodyMode,
+      };
+      if (custodyMode === "envelope") {
+        createBody.sessionPrivateKey = sessionWallet.privateKey;
+      }
+
+      const res = await apiFetch("/api/agents", {
+        method: "POST",
+        body: createBody,
+      });
+      if (!res.ok || !res.json.ok) {
+        throw new Error(res.json?.error || "Failed to register MCP agent token.");
+      }
+
+      state.selectedSessionKey = sessionWallet.address;
+      if (custodyMode === "envelope") {
+        $("input-sandbox-mcp-token").value = res.json.mcpToken;
+      }
+
+      const displaySnippet =
+        custodyMode === "self_custody"
+          ? {
+              ...res.json.mcpConfigJson,
+              selfCustodyLocalSignerNote: {
+                vaultAddress: vaultAddr,
+                sessionKeyAddress: sessionWallet.address,
+                sessionPrivateKeyShowOnce: sessionWallet.privateKey,
+              },
+            }
+          : res.json.mcpConfigJson;
+
+      state.lastMcpJsonText = JSON.stringify(displaySnippet, null, 2);
+      $("mcp-generated-token").value = res.json.mcpToken;
+      renderSyntaxJson($("mcp-generated-json"), displaySnippet);
+
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
+      openAccessibleModal($("mcp-token-dialog"));
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
@@ -2638,28 +3907,13 @@ function wireEvents() {
     }
   });
 
-  $("btn-register-identity").addEventListener("click", async () => {
-    const btn = $("btn-register-identity");
-    setButtonLoading(btn, true);
-    try {
-      const addr = ethers.getAddress($("input-rep-address").value.trim());
-      const uri = $("input-rep-uri").value.trim() || "/erc8004/trusted-oracle.json";
-      const signer = await requireSigner();
-      const { registry } = getWriteContracts(signer);
-      showToast("info", `Registering identity for ${shortHash(addr)}…`);
-      const tx = await registry.registerFor(addr, uri);
-      const receipt = await tx.wait();
-      showToast("success", `Identity registered in block #${receipt.blockNumber}.`, tx.hash);
-      await inspectErc8004(addr);
-      await refreshLiveState();
-      await state.audit.refresh();
-    } catch (err) {
-      const decoded = decodeError(err);
-      showToast("error", decoded.detail, null, decoded.title);
-    } finally {
-      setButtonLoading(btn, false);
-    }
-  });
+  $("btn-refresh-agents").addEventListener("click", () => refreshMcpAgents());
+  $("btn-copy-mcp-token").addEventListener("click", () =>
+    copyText($("mcp-generated-token").value, "MCP bearer token")
+  );
+  $("btn-copy-mcp-json").addEventListener("click", () =>
+    copyText(state.lastMcpJsonText || $("mcp-generated-json").textContent, "MCP JSON configuration")
+  );
 
   // Audit Log Controls & Drawer
   document.querySelectorAll(".wg-segmented__btn").forEach((btn) => {
@@ -2697,7 +3951,7 @@ function wireEvents() {
     if (e.target === $("audit-drawer-backdrop")) closeAuditDrawer();
   });
 
-  // Documentation Motion Toggle + Copy Buttons + TOC Active State
+  // Documentation Motion Toggle, Copy Buttons & TOC Active State
   const docsEl = $("view-docs");
   const motionBtn = $("btn-toggle-doc-motion");
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -2716,12 +3970,7 @@ function wireEvents() {
   });
 
   document.querySelectorAll("[data-copy-text]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.copyText);
-        showToast("info", "Copied to clipboard.");
-      } catch {}
-    });
+    btn.addEventListener("click", () => copyText(btn.dataset.copyText, "Formula"));
   });
 
   document.querySelectorAll(".wg-docs-toc__link").forEach((link) => {
@@ -2737,41 +3986,33 @@ function wireEvents() {
 async function bootstrapApp() {
   hydrateDeclarativeIcons(document);
   initTheme();
+  initFormValidationSync();
+  initDialogLightDismissFallback();
+  loadStoredSiwe();
   renderInspectionEmpty();
   $("audit-loading").replaceChildren(createTableSkeleton(4));
   $("quarantine-loading").replaceChildren(createTableSkeleton(3));
   wireEvents();
 
-  const res = await fetch("/api/config");
-  const data = await res.json();
-  if (!data.ok || !data.config) {
-    showToast("error", "Could not load WardGate configuration from /api/config.");
+  const res = await apiFetch("/api/config");
+  if (!res.ok || !res.json.ok || !res.json.config) {
+    showToast("error", res.json?.error || "Could not load WardGate configuration from /api/config.");
     return;
   }
 
-  state.config = data.config;
+  state.config = res.json.config;
+  if (res.json.auth?.authenticated && res.json.auth?.address) {
+    state.siweAuthenticated = true;
+    state.siweAddress = res.json.auth.address;
+  }
+
   state.rpcProvider = new ethers.JsonRpcProvider(state.config.rpcUrl, Number(state.config.chainId), {
     staticNetwork: true,
   });
 
   populateDocsContent(state.config);
-
-  const fmtPrice = (val) => `${Number(val).toFixed(2)} tUSD8`;
-  $("trusted-price-label").textContent = fmtPrice(state.config.pricing.trustedFormatted);
-  $("untrusted-price-label").textContent = fmtPrice(state.config.pricing.untrustedFormatted);
-  $("inject-price-label").textContent = fmtPrice(state.config.pricing.trustedFormatted);
-
-  if (ethers.isAddress(state.config.agentSessionAddress)) {
-    const desc = $("lab-signer-desc");
-    desc.textContent = "Executes live checks via scoped signer ";
-    desc.appendChild(
-      createAddressChip(state.config.agentSessionAddress, {
-        explorerUrl: explorerAddress(state.config.agentSessionAddress),
-        label: "agent signer",
-        onCopy: () => showToast("info", "Agent signer address copied."),
-      })
-    );
-  }
+  updatePaymentModeUi(0);
+  updatePolicyPreview();
 
   $("input-intent-recipient").value = state.config.trustedMerchantAddress || "";
   $("input-intent-task").value = `task-${Math.floor(Date.now() / 1000)}`;
@@ -2779,12 +4020,19 @@ async function bootstrapApp() {
   syncAddressTick("input-intent-recipient", "tick-intent-recipient");
   syncAddressTick("input-rep-address", "tick-rep-address");
 
-  // Wallet controller (EIP-6963 multi-wallet desktop discovery, zero WalletConnect)
+  // EIP-6963 Desktop Wallet Controller
   state.wallet = createWalletController(
     state.config,
-    (ws) => {
+    async (ws) => {
+      const prevAddr = state.walletState?.account;
       updateWalletUi(ws);
-      refreshLiveState();
+      if (prevAddr && ws.account && prevAddr.toLowerCase() !== ws.account.toLowerCase()) {
+        state.activeVaultAddress = null;
+        state.selectedSessionKey = null;
+        state.quarantineLoadedOnce = false;
+        saveStoredSiwe(null, null);
+      }
+      await refreshLiveState();
     },
     () => {
       if ($("wallet-connect-dialog")?.open) {
@@ -2793,23 +4041,22 @@ async function bootstrapApp() {
     }
   );
   updateWalletUi(state.wallet.getState());
-  await state.wallet.tryAutoReconnect();
 
-  // Audit stream
+  // Strictly Per-Vault Isolated Audit Controller
   state.audit = createAuditController({
     config: state.config,
     rpcProvider: state.rpcProvider,
     onUpdate: renderAuditTable,
   });
+
+  await state.wallet.tryAutoReconnect();
+  await refreshLiveState();
+  if (ethers.isAddress($("input-rep-address").value)) {
+    await inspectReputation($("input-rep-address").value).catch(() => {});
+  }
   state.audit.start();
 
-  // Live chain state
-  await refreshLiveState();
-  if (ethers.isAddress(state.config.trustedMerchantAddress)) {
-    await inspectErc8004(state.config.trustedMerchantAddress);
-  }
-
-  // Smooth 1s cooldown ticker + 12s background sync
+  // Smooth 1s cooldown ticker + 12s live background sync
   setInterval(() => {
     if (state.cooldownLeft > 0) {
       state.cooldownLeft -= 1;

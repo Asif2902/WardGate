@@ -3,6 +3,7 @@ import {
   getEnvConfig,
   getProvider,
   getRegistryContract,
+  getRegistryV2Contract,
 } from "../../lib/chain.js";
 import {
   applyX402Cors,
@@ -22,16 +23,17 @@ export default async function handler(req, res) {
   }
 
   const cfg = getEnvConfig();
-  if (!ethers.isAddress(cfg.untrustedMerchantAddress) || !ethers.isAddress(cfg.vaultAddress)) {
+  const hasVaultInfra = ethers.isAddress(cfg.vaultFactoryAddress) || ethers.isAddress(cfg.vaultAddress);
+  if (!ethers.isAddress(cfg.untrustedMerchantAddress) || !hasVaultInfra) {
     return res.status(503).json({
-      error: "Untrusted x402 endpoint is not configured. Deploy and bootstrap WardGate first.",
+      error: "Untrusted x402 testbed endpoint is not configured. Deploy WardGate contracts first.",
     });
   }
 
   const priceUnits = cfg.pricing.untrustedUnits;
   const challenge = buildPaymentRequiredChallenge({
     resource: "/api/x402/untrusted",
-    description: "Unverified Third-Party Signal Endpoint (Low ERC-8004 Reputation — Triggers WardGate Quarantine)",
+    description: "Unattested Third-Party Signal Endpoint (Score Below Default Floor — Triggers WardGate Quarantine)",
     amountUnits: priceUnits,
     recipient: cfg.untrustedMerchantAddress,
     merchantTrustTier: "untrusted",
@@ -55,6 +57,7 @@ export default async function handler(req, res) {
     expectedRecipient: cfg.untrustedMerchantAddress,
     minAmountUnits: priceUnits,
     expectedTaskId: proof.taskId || null,
+    resource: "/api/x402/untrusted",
   });
 
   if (!verification.verified) {
@@ -74,11 +77,26 @@ export default async function handler(req, res) {
   }
 
   const provider = getProvider();
-  const registry = getRegistryContract(provider);
-  const [block, merchantDetails] = await Promise.all([
-    provider.getBlock("latest"),
-    registry.getReputationDetails(cfg.untrustedMerchantAddress),
-  ]);
+  const block = await provider.getBlock("latest");
+
+  let merchantInfo = { agentId: "0", score: 0, attested: false };
+  if (ethers.isAddress(cfg.registryV2Address)) {
+    const regV2 = getRegistryV2Contract(provider);
+    const ev = await regV2.evaluateTrust(cfg.untrustedMerchantAddress);
+    merchantInfo = {
+      agentId: ev.agentId.toString(),
+      score: Number(ev.effectiveScore),
+      attested: Boolean(ev.attested),
+    };
+  } else {
+    const regV1 = getRegistryContract(provider);
+    const d = await regV1.getReputationDetails(cfg.untrustedMerchantAddress);
+    merchantInfo = {
+      agentId: d.agentId.toString(),
+      score: Number(d.score),
+      attested: false,
+    };
+  }
 
   const paymentResponseHeader = buildPaymentResponseHeader(verification);
   res.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
@@ -87,13 +105,16 @@ export default async function handler(req, res) {
   return res.status(200).json({
     status: 200,
     unlocked: true,
+    endpointCategory: "sandbox_testbed_untrusted",
     provider: {
-      name: "Unverified External Signal Provider (Unlocked After Owner Quarantine Approval)",
+      name: "Unattested External Signal Provider (Unlocked After Owner Approval)",
       merchantAddress: cfg.untrustedMerchantAddress,
-      erc8004AgentId: merchantDetails.agentId.toString(),
-      erc8004Score: Number(merchantDetails.score),
+      erc8004AgentId: merchantInfo.agentId,
+      erc8004Score: merchantInfo.score,
+      erc8004Attested: merchantInfo.attested,
     },
     settlementProof: {
+      vaultAddress: verification.vaultAddress,
       txHash: verification.txHash,
       blockNumber: verification.blockNumber,
       explorerUrl: verification.explorerUrl,
@@ -103,7 +124,7 @@ export default async function handler(req, res) {
     },
     liveData: {
       fetchedAt: new Date().toISOString(),
-      note: "Released strictly after live on-chain PaymentExecuted verification (including Quarantine Approval settlement).",
+      note: "Released strictly after live on-chain PaymentExecuted verification (anti-replay enforced).",
       latestBlockNumber: block.number,
       latestBlockHash: block.hash,
     },

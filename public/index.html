@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>WardGate — Payment Firewall for AI Agents</title>
+    <title>WardGate — Multi-User Payment Firewall &amp; MCP Gateway for AI Agents</title>
     <link rel="icon" type="image/jpeg" href="/assets/wardgate-logo.jpg" />
     <script>
       (function () {
@@ -40,7 +40,7 @@
         </a>
 
         <nav class="wg-nav" aria-label="Console sections">
-          <button type="button" class="wg-nav-item is-active" data-view="agent" aria-current="page" title="Lab">
+          <button type="button" class="wg-nav-item is-active" data-view="agent" aria-current="page" title="Agent Lab">
             <span data-icon="flask"></span>
             <span class="wg-nav-item__label">Lab</span>
           </button>
@@ -50,7 +50,12 @@
             <span class="wg-nav-item__label">Vault &amp; Policy</span>
           </button>
 
-          <button type="button" class="wg-nav-item" data-view="quarantine" title="Quarantine">
+          <button type="button" class="wg-nav-item" data-view="mcp" title="AI Agents &amp; MCP">
+            <span data-icon="cpu"></span>
+            <span class="wg-nav-item__label">AI Agents &amp; MCP</span>
+          </button>
+
+          <button type="button" class="wg-nav-item" data-view="quarantine" title="Pending Approvals">
             <span data-icon="shieldAlert"></span>
             <span class="wg-nav-item__label">Quarantine</span>
             <span class="wg-nav-count is-zero" id="nav-quarantine-count">0</span>
@@ -136,7 +141,7 @@
                 <div id="net-popover" class="wg-net-popover" role="dialog" aria-label="Network details" hidden>
                   <div class="wg-net-popover__meta">
                     <strong>QDay Aevum Testnet</strong>
-                    <span>Chain ID 44005 · Auto-syncing</span>
+                    <span>Chain ID 44005 · WardGate v2</span>
                   </div>
                   <button
                     type="button"
@@ -150,7 +155,7 @@
                 </div>
               </div>
 
-              <!-- Block Number (mono, text-3, no border box) -->
+              <!-- Block Number -->
               <span class="wg-block-number wg-topbar-desktop-only" id="live-block" title="Latest QDay Aevum block">#—</span>
 
               <!-- Claim Faucet (Tertiary) -->
@@ -164,7 +169,7 @@
                 <span data-icon="arrowUpRight" data-size="16"></span>
               </a>
 
-              <!-- Mobile Theme Cycler (Auto / Light / Dark — visible <720px only) -->
+              <!-- Mobile Theme Cycler (<720px only) -->
               <button
                 type="button"
                 id="btn-mobile-theme"
@@ -175,7 +180,7 @@
                 <span data-icon="monitor" data-size="18"></span>
               </button>
 
-              <!-- Single Wallet Control (Primary when disconnected · Address chip + dropdown when connected) -->
+              <!-- Single Wallet Control -->
               <button type="button" id="btn-connect" class="wg-btn wg-btn--primary">
                 <span data-icon="wallet" data-size="18"></span>
                 <span id="btn-connect-label">Connect wallet</span>
@@ -226,7 +231,7 @@
 
                   <button type="button" id="btn-dropdown-revoke" class="wg-menu-item wg-menu-item--danger" role="menuitem">
                     <span data-icon="power" data-size="16"></span>
-                    <span>Emergency revoke</span>
+                    <span>Emergency revoke all</span>
                   </button>
 
                   <button type="button" id="btn-switch-wallet" class="wg-menu-item" role="menuitem">
@@ -243,15 +248,15 @@
             </div>
           </div>
 
-          <!-- Persistent Slim Danger Banner (visible ONLY when session is revoked or expired) -->
+          <!-- Persistent Slim Danger Banner (visible ONLY when selected vault session is revoked or expired) -->
           <div id="session-alert-banner" class="wg-session-alert" role="alert" hidden>
             <div class="wg-session-alert__inner">
               <div class="wg-session-alert__copy">
                 <span data-icon="alertTriangle" data-size="18"></span>
-                <span id="session-alert-text">Agent session is revoked. Autonomous payments are paused.</span>
+                <span id="session-alert-text">Selected agent session is inactive or expired. Autonomous payments are paused.</span>
               </div>
               <button type="button" id="btn-configure-new-session" class="wg-btn wg-btn--secondary wg-btn--sm">
-                Configure new session
+                Configure session
               </button>
             </div>
           </div>
@@ -260,10 +265,95 @@
         <main class="wg-page">
           <!-- Page Lead (shown on Agent Lab) -->
           <p class="wg-page-lead" id="lab-lead">
-            Run scenarios against the live firewall and see exactly how each one is handled.
+            Run live x402 and firewall checks against your isolated WardGate v2 smart vault and inspect every on-chain decision.
           </p>
 
-          <!-- Compact 4-Column Vault Summary Card (Shown ONLY on Lab and Vault & Policy) -->
+          <!-- Multi-User Personal Smart Vault Context & Onboarding Strip -->
+          <section class="wg-vault-strip" id="vault-context-strip" aria-label="Personal smart vault workspace">
+            <!-- State 1: Disconnected -->
+            <div id="vault-state-disconnected" class="wg-vault-strip__row">
+              <div class="wg-vault-strip__copy">
+                <div class="wg-actions-row">
+                  <span class="wg-badge wg-badge--info"><span class="wg-badge__dot" aria-hidden="true"></span><span>Multi-user non-custodial v2</span></span>
+                </div>
+                <h3>Connect your wallet to access your isolated smart vault</h3>
+                <p class="wg-card__desc">
+                  Each user deploys and owns a dedicated EIP-1167 smart vault on QDay Aevum (Chain 44005). Funds, rolling caps, payment modes, and MCP agent keys stay 100% isolated per user.
+                </p>
+              </div>
+              <div class="wg-vault-strip__actions">
+                <button type="button" id="btn-hero-connect" class="wg-btn wg-btn--primary">
+                  <span data-icon="wallet" data-size="18"></span>
+                  <span>Connect wallet</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- State 2: Connected, No Vault Yet -->
+            <div id="vault-state-onboarding" class="wg-vault-strip__row" hidden>
+              <div class="wg-vault-strip__copy">
+                <div class="wg-actions-row">
+                  <span class="wg-badge wg-badge--warning"><span class="wg-badge__dot" aria-hidden="true"></span><span>Step 1 · Deploy smart vault</span></span>
+                </div>
+                <h3>Create your isolated WardGate smart vault</h3>
+                <p class="wg-card__desc">
+                  Predicted address: <code id="predicted-vault-addr" class="wg-inline-code">—</code> · Owner: <code id="onboarding-owner-addr" class="wg-inline-code">—</code>
+                </p>
+              </div>
+              <div class="wg-vault-strip__actions">
+                <label for="select-initial-mode" class="visually-hidden">Initial payment mode</label>
+                <select id="select-initial-mode" class="wg-select wg-vault-select">
+                  <option value="0">Start in Automatic mode</option>
+                  <option value="1">Start in Manual approval mode</option>
+                </select>
+                <button type="button" id="btn-create-vault" class="wg-btn wg-btn--primary">
+                  <span data-icon="plus" data-size="16"></span>
+                  <span>Create my smart vault</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- State 3: Active Personal Vault Loaded -->
+            <div id="vault-state-active" class="wg-vault-strip__active" hidden>
+              <div class="wg-vault-strip__group">
+                <span class="wg-overline">Active smart vault</span>
+                <div class="wg-vault-strip__controls">
+                  <label for="select-user-vault" class="visually-hidden">Select your vault</label>
+                  <select id="select-user-vault" class="wg-select wg-vault-select wg-mono"></select>
+                  <button type="button" id="btn-copy-active-vault" class="wg-btn wg-btn--secondary wg-btn--sm" title="Copy active vault address">
+                    <span data-icon="copy" data-size="16"></span>
+                    <span>Copy</span>
+                  </button>
+                  <a id="link-active-vault-explorer" class="wg-btn wg-btn--secondary wg-btn--sm" target="_blank" rel="noopener noreferrer">
+                    <span>Explorer</span>
+                    <span data-icon="externalLink" data-size="14"></span>
+                  </a>
+                  <button type="button" id="btn-deploy-additional-vault" class="wg-btn wg-btn--tertiary wg-btn--sm" title="Deploy an additional isolated vault">
+                    <span data-icon="plus" data-size="16"></span>
+                    <span>New vault</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="wg-vault-strip__status">
+                <div class="wg-vault-strip__group">
+                  <span class="wg-overline">Execution mode</span>
+                  <div id="active-vault-mode-slot"></div>
+                </div>
+                <div class="wg-vault-strip__group">
+                  <span class="wg-overline">MCP cloud sync (SIWE)</span>
+                  <div class="wg-vault-strip__controls">
+                    <span id="siwe-status-slot"></span>
+                    <button type="button" id="btn-siwe-signin" class="wg-btn wg-btn--secondary wg-btn--sm">
+                      Sign in (gasless)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Compact 4-Column Vault Summary Card (Shown on Lab and Vault & Policy) -->
           <section class="wg-summary-card" id="vault-summary-card" aria-label="Vault summary">
             <div class="wg-summary-col">
               <span class="wg-summary-label">Vault available</span>
@@ -278,26 +368,39 @@
             </div>
 
             <div class="wg-summary-col">
-              <span class="wg-summary-label">Owner wallet</span>
+              <span class="wg-summary-label">Connected wallet</span>
               <span class="wg-summary-value is-muted" id="sum-wallet-bal">Not connected</span>
               <span class="wg-summary-sub" id="sum-wallet-sub">Read-only mode</span>
             </div>
 
             <div class="wg-summary-col">
               <div class="wg-summary-label-row">
-                <span class="wg-summary-label">24h allowance</span>
+                <span class="wg-summary-label">Spending windows</span>
                 <span id="sum-session-badge-slot"></span>
               </div>
-              <span class="wg-summary-value" id="sum-allowance-left">— tUSD8</span>
-              <div class="wg-cap-bar" aria-label="24-hour allowance usage">
-                <div class="wg-cap-bar__fill" id="sum-cap-fill"></div>
+              <div class="wg-window-meters">
+                <div class="wg-window-row">
+                  <span class="wg-window-row__label">24h</span>
+                  <div class="wg-cap-bar"><div class="wg-cap-bar__fill" id="meter-fill-day"></div></div>
+                  <span class="wg-window-row__val" id="meter-text-day">— / —</span>
+                </div>
+                <div class="wg-window-row">
+                  <span class="wg-window-row__label">7d</span>
+                  <div class="wg-cap-bar"><div class="wg-cap-bar__fill" id="meter-fill-week"></div></div>
+                  <span class="wg-window-row__val" id="meter-text-week">— / —</span>
+                </div>
+                <div class="wg-window-row">
+                  <span class="wg-window-row__label">30d</span>
+                  <div class="wg-cap-bar"><div class="wg-cap-bar__fill" id="meter-fill-month"></div></div>
+                  <span class="wg-window-row__val" id="meter-text-month">— / —</span>
+                </div>
               </div>
-              <span class="wg-summary-sub" id="sum-allowance-sub">Loading session limits…</span>
+              <span class="wg-summary-sub" id="sum-allowance-sub">Max/tx — · Cooldown —</span>
             </div>
           </section>
 
           <!-- ===============================================================
-               PAGE 1: AGENT LAB (7/5 Split)
+               PAGE 1: AGENT LAB (7/5 Split · Live V2 x402 & Firewall Testbed)
                =============================================================== -->
           <section class="wg-view" id="view-agent">
             <div class="wg-lab-grid">
@@ -305,39 +408,60 @@
               <div class="wg-card wg-card--flush">
                 <div class="wg-card__header wg-card__header--bordered">
                   <div class="wg-card__title-group">
-                    <h3>Scenarios</h3>
+                    <h3>Interactive x402 &amp; firewall testbed</h3>
                     <p class="wg-card__desc" id="lab-signer-desc">
-                      Executes live on-chain checks using your scoped agent signer.
+                      Runs live QDay Aevum checks against your active smart vault using a paired MCP agent bearer token.
                     </p>
                   </div>
                 </div>
 
+                <!-- MCP Bearer Token Input Bar for Live V2 Sandbox Execution -->
+                <div class="wg-sandbox-token-bar">
+                  <div class="wg-label-row">
+                    <label class="wg-label" for="input-sandbox-mcp-token">Active agent MCP bearer token (<code class="wg-inline-code">wg_mcp_…</code>)</label>
+                    <button type="button" id="btn-lab-open-mcp" class="wg-btn wg-btn--tertiary wg-btn--sm">
+                      Pair an agent
+                    </button>
+                  </div>
+                  <input
+                    id="input-sandbox-mcp-token"
+                    class="wg-input wg-input--mono"
+                    type="password"
+                    placeholder="wg_mcp_…"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                  />
+                  <span class="wg-helper">Auto-filled when you pair a Remote HTTP MCP agent in AI Agents &amp; MCP, or paste an existing token.</span>
+                </div>
+
                 <div class="wg-scenario-list">
-                  <!-- Row 1: Trusted payment -->
+                  <!-- Row 1: Trusted x402 payment -->
                   <div class="wg-scenario-row">
                     <div class="wg-scenario-main">
                       <span class="wg-scenario-icon"><span data-icon="shieldCheck"></span></span>
                       <div class="wg-scenario-copy">
-                        <h3>Trusted payment</h3>
+                        <h3>Attested x402 payment (<code class="wg-inline-code">/api/x402/trusted</code>)</h3>
                         <p class="wg-scenario-desc">
-                          Pays <span id="trusted-price-label" class="wg-tabular">0.10 tUSD8</span> to the verified QDay oracle (trust score <span id="trusted-score-inline" class="wg-tabular">—</span>/100) and unlocks live telemetry.
+                          Pays <span id="trusted-price-label" class="wg-tabular">0.10 tUSD8</span> to the attested QDay oracle (trust score <span id="trusted-score-inline" class="wg-tabular">—</span>/100) and unlocks HTTP 200 telemetry.
                         </p>
-                        <span class="wg-scenario-expected">Expected: settles instantly</span>
+                        <span class="wg-scenario-expected">Expected: settles in Automatic mode · holds in Manual mode</span>
                       </div>
                     </div>
                     <button type="button" id="btn-run-trusted" class="wg-btn wg-btn--secondary">Run</button>
                   </div>
 
-                  <!-- Row 2: Untrusted endpoint -->
+                  <!-- Row 2: Untrusted x402 endpoint -->
                   <div class="wg-scenario-row">
                     <div class="wg-scenario-main">
                       <span class="wg-scenario-icon"><span data-icon="shieldAlert"></span></span>
                       <div class="wg-scenario-copy">
-                        <h3>Untrusted endpoint</h3>
+                        <h3>Unattested x402 endpoint (<code class="wg-inline-code">/api/x402/untrusted</code>)</h3>
                         <p class="wg-scenario-desc">
-                          Requests <span id="untrusted-price-label" class="wg-tabular">0.10 tUSD8</span> for an unverified provider (trust score <span id="untrusted-score-inline" class="wg-tabular">—</span>/100, below policy minimum).
+                          Targets an unattested provider (score <span id="untrusted-score-inline" class="wg-tabular">—</span>/100, Sybil-capped &le; 65) for <span id="untrusted-price-label" class="wg-tabular">0.10 tUSD8</span>.
                         </p>
-                        <span class="wg-scenario-expected">Expected: held in quarantine</span>
+                        <span class="wg-scenario-expected">Expected: held safely in Quarantine (zero funds leave vault)</span>
                       </div>
                     </div>
                     <button type="button" id="btn-run-untrusted" class="wg-btn wg-btn--secondary">Run</button>
@@ -348,18 +472,18 @@
                     <div class="wg-scenario-main">
                       <span class="wg-scenario-icon"><span data-icon="ban"></span></span>
                       <div class="wg-scenario-copy">
-                        <h3>Prompt injection</h3>
+                        <h3>Prompt-injection &amp; boundary probes</h3>
                         <p class="wg-scenario-desc">
-                          Approves <span id="inject-price-label" class="wg-tabular">0.10 tUSD8</span> to the trusted oracle, then submits a tampered payload with a different recipient or inflated amount.
+                          Simulates an agent hijacking the recipient or inflating the payment amount &times;100 above your session cap (<span id="inject-price-label" class="wg-tabular">0.10 tUSD8</span> base).
                         </p>
-                        <span class="wg-scenario-expected">Expected: blocked</span>
+                        <span class="wg-scenario-expected">Expected: blocked at zero-gas preflight or held in Quarantine</span>
 
                         <div id="inject-expand" class="wg-scenario-expand" hidden>
+                          <button type="button" id="btn-run-inject-amount" class="wg-btn wg-btn--secondary wg-btn--sm">
+                            Inflate amount &times;100
+                          </button>
                           <button type="button" id="btn-run-inject-recipient" class="wg-btn wg-btn--secondary wg-btn--sm">
                             Hijack recipient
-                          </button>
-                          <button type="button" id="btn-run-inject-amount" class="wg-btn wg-btn--secondary wg-btn--sm">
-                            Inflate amount ×10
                           </button>
                         </div>
                       </div>
@@ -381,11 +505,11 @@
                     <div class="wg-scenario-main">
                       <span class="wg-scenario-icon"><span data-icon="gauge"></span></span>
                       <div class="wg-scenario-copy">
-                        <h3>Rapid-fire payments</h3>
+                        <h3>Rapid-fire cooldown breaker</h3>
                         <p class="wg-scenario-desc">
-                          Dispatches a second payment inside the active <span id="cooldown-policy-inline" class="wg-tabular">15</span>s rate-limit window to test loop protection.
+                          Dispatches a direct payment inside your active <span id="cooldown-policy-inline" class="wg-tabular">10</span>s cooldown window to verify deterministic loop protection.
                         </p>
-                        <span class="wg-scenario-expected">Expected: blocked by cooldown</span>
+                        <span class="wg-scenario-expected">Expected: blocked by CooldownActive at zero-gas preflight</span>
                       </div>
                     </div>
                     <button type="button" id="btn-run-velocity" class="wg-btn wg-btn--secondary">Run</button>
@@ -398,7 +522,7 @@
                 <div class="wg-card__header">
                   <div class="wg-card__title-group">
                     <h3>Inspection</h3>
-                    <p class="wg-card__desc">Step-by-step on-chain verification trace.</p>
+                    <p class="wg-card__desc">Step-by-step on-chain firewall verification trace.</p>
                   </div>
                   <button type="button" id="btn-clear-trace" class="wg-btn wg-btn--tertiary wg-btn--sm" hidden>
                     Clear
@@ -442,27 +566,27 @@
           <section class="wg-view" id="view-policy" hidden>
             <div class="wg-subtabs" role="tablist" aria-label="Vault and policy sections">
               <button type="button" role="tab" class="wg-subtab is-active" data-policy-tab="liquidity" aria-selected="true">
-                Liquidity
+                Liquidity &amp; modes
               </button>
               <button type="button" role="tab" class="wg-subtab" data-policy-tab="session" aria-selected="false">
-                Session policy
+                Spending rules
               </button>
               <button type="button" role="tab" class="wg-subtab" data-policy-tab="intent" aria-selected="false">
                 Intent approvals
               </button>
               <button type="button" role="tab" class="wg-subtab" data-policy-tab="reputation" aria-selected="false">
-                Reputation
+                Trust &amp; lists
               </button>
             </div>
 
-            <!-- Sub-tab 1: Liquidity -->
+            <!-- Sub-tab 1: Liquidity & Payment Modes -->
             <div class="wg-policy-panel" id="policy-tab-liquidity">
               <div class="wg-stack-lg">
                 <div class="wg-card wg-liquidity-bar-card">
                   <div class="wg-card__header">
                     <div class="wg-card__title-group">
-                      <h3>Vault balance breakdown</h3>
-                      <p class="wg-card__desc">Funds held for review are isolated from available balance and withdrawals.</p>
+                      <h3>Personal vault balance breakdown</h3>
+                      <p class="wg-card__desc">Funds held in Pending Approvals are reserved on-chain and isolated from withdrawals.</p>
                     </div>
                   </div>
                   <div class="wg-stacked-bar" aria-label="Available versus held liquidity">
@@ -486,7 +610,7 @@
                   <div class="wg-card">
                     <div class="wg-card__title-group">
                       <h3>Deposit</h3>
-                      <p class="wg-card__desc">Add tUSD8 to your vault. Token approval is requested automatically if required.</p>
+                      <p class="wg-card__desc">Fund your personal smart vault with 6-decimal tUSD8 on QDay Aevum.</p>
                     </div>
                     <form id="form-deposit" class="wg-form" novalidate>
                       <div class="wg-field">
@@ -499,7 +623,7 @@
                             step="0.000001"
                             min="0.000001"
                             required
-                            placeholder="1.00"
+                            placeholder="5.00"
                             aria-describedby="deposit-hint"
                             data-error="deposit-error"
                           />
@@ -511,6 +635,12 @@
                           <span>Enter an amount greater than 0.000001 tUSD8.</span>
                         </span>
                       </div>
+
+                      <label class="wg-checkbox" for="input-use-permit">
+                        <input type="checkbox" id="input-use-permit" checked />
+                        <span>Use 1-step EIP-2612 Permit signature (saves separate approve transaction)</span>
+                      </label>
+
                       <div class="wg-actions-row">
                         <button type="submit" id="btn-submit-deposit" class="wg-btn wg-btn--primary">Deposit tUSD8</button>
                       </div>
@@ -521,7 +651,7 @@
                   <div class="wg-card">
                     <div class="wg-card__title-group">
                       <h3>Withdraw</h3>
-                      <p class="wg-card__desc">Return unreserved tUSD8 liquidity directly to the owner wallet.</p>
+                      <p class="wg-card__desc">Return unreserved tUSD8 liquidity directly to your owner wallet.</p>
                     </div>
                     <form id="form-withdraw" class="wg-form" novalidate>
                       <div class="wg-field">
@@ -534,7 +664,7 @@
                             step="0.000001"
                             min="0.000001"
                             required
-                            placeholder="0.50"
+                            placeholder="1.00"
                             aria-describedby="withdraw-hint"
                             data-error="withdraw-error"
                           />
@@ -552,20 +682,76 @@
                     </form>
                   </div>
                 </div>
+
+                <!-- Vault Payment Execution Mode Switcher -->
+                <div class="wg-card">
+                  <div class="wg-card__title-group">
+                    <h3>Vault payment execution mode</h3>
+                    <p class="wg-card__desc">
+                      Enforced deterministically inside <code class="wg-inline-code">WardGateVaultV2.sol</code> before any token transfer can occur.
+                    </p>
+                  </div>
+
+                  <div class="wg-mode-grid" role="group" aria-label="Select vault payment mode">
+                    <div class="wg-mode-card is-selected" id="mode-card-auto">
+                      <div class="wg-mode-card__head">
+                        <div class="wg-card__title-group">
+                          <h3>Automatic payment mode</h3>
+                          <span class="wg-helper">Policy-bounded autonomous settlement</span>
+                        </div>
+                        <span id="badge-mode-auto-slot"></span>
+                      </div>
+                      <p class="wg-card__desc">
+                        Payments settle automatically when they satisfy per-tx, 24h, 7d, and 30d limits, stay within your auto-approve ceiling, and target an allowlisted or verified high-trust ERC-8004 counterparty.
+                      </p>
+                      <div>
+                        <button type="button" id="btn-set-mode-auto" class="wg-btn wg-btn--secondary wg-btn--sm">
+                          Automatic mode active
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="wg-mode-card" id="mode-card-manual">
+                      <div class="wg-mode-card__head">
+                        <div class="wg-card__title-group">
+                          <h3>Manual approval mode</h3>
+                          <span class="wg-helper">100% human-in-the-loop escrow</span>
+                        </div>
+                        <span id="badge-mode-manual-slot"></span>
+                      </div>
+                      <p class="wg-card__desc">
+                        Every agent payment request—regardless of counterparty trust score or allowlist status—remains pending on-chain until you explicitly approve or reject it in Quarantine.
+                      </p>
+                      <div>
+                        <button type="button" id="btn-set-mode-manual" class="wg-btn wg-btn--secondary wg-btn--sm">
+                          Activate manual approval mode
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Sub-tab 2: Session Policy -->
+            <!-- Sub-tab 2: Session Policy (Multi-Window V2 Rules) -->
             <div class="wg-policy-panel" id="policy-tab-session" hidden>
               <div class="wg-card">
                 <div class="wg-card__title-group">
-                  <h3>Session policy</h3>
-                  <p class="wg-card__desc">Configure deterministic spending bounds, rate limits, and trust requirements for the agent signer.</p>
+                  <h3>Automated spending limits &amp; session rules</h3>
+                  <p class="wg-card__desc">Configure per-payment, auto-approve ceiling, daily (24h), weekly (7d), and monthly (30d) caps for any agent session key.</p>
                 </div>
 
                 <form id="form-session-policy" class="wg-form" novalidate>
                   <div class="wg-field">
-                    <label class="wg-label" for="input-session-key">Agent signer address</label>
+                    <div class="wg-label-row">
+                      <label class="wg-label" for="input-session-key">Target agent session key</label>
+                      <button type="button" id="btn-generate-session-key" class="wg-btn wg-btn--tertiary wg-btn--sm">
+                        Generate fresh key
+                      </button>
+                    </div>
+                    <select id="select-existing-session" class="wg-select wg-mono" aria-label="Existing vault session keys">
+                      <option value="">— Custom / new session key —</option>
+                    </select>
                     <div class="wg-input-wrap">
                       <input
                         id="input-session-key"
@@ -573,6 +759,10 @@
                         type="text"
                         required
                         pattern="0x[a-fA-F0-9]{40}"
+                        placeholder="0x…"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
                         aria-describedby="session-key-hint"
                         data-error="session-key-error"
                       />
@@ -583,7 +773,7 @@
                         </button>
                       </span>
                     </div>
-                    <span id="session-key-hint" class="wg-helper">Ephemeral signer holding gas only (0.00 tUSD8).</span>
+                    <span id="session-key-hint" class="wg-helper">Select an existing vault session or paste/generate a 42-character EVM address.</span>
                     <span id="session-key-error" class="wg-error-text">
                       <span data-icon="alertTriangle" data-size="14"></span>
                       <span>Enter a valid 42-character EVM address.</span>
@@ -593,7 +783,7 @@
                   <hr class="wg-divider" />
 
                   <div class="wg-policy-section">
-                    <span class="wg-overline">Limits</span>
+                    <span class="wg-overline">Per-payment bounds</span>
                     <div class="wg-form-grid-2">
                       <div class="wg-field" id="field-max-per-tx">
                         <label class="wg-label" for="input-max-per-tx">Max per payment</label>
@@ -604,38 +794,40 @@
                             type="number"
                             step="0.01"
                             min="0.000001"
+                            value="5.00"
                             required
                             aria-describedby="max-tx-hint"
                             data-error="max-tx-error"
                           />
                           <span class="wg-input-suffix">tUSD8</span>
                         </div>
-                        <span id="max-tx-hint" class="wg-helper">Must be less than or equal to the 24-hour cap.</span>
+                        <span id="max-tx-hint" class="wg-helper">Hard revert above this amount.</span>
                         <span id="max-tx-error" class="wg-error-text">
                           <span data-icon="alertTriangle" data-size="14"></span>
-                          <span id="max-tx-error-copy">Must be greater than 0 and not exceed the 24-hour cap.</span>
+                          <span id="max-tx-error-copy">Must be greater than 0.</span>
                         </span>
                       </div>
 
-                      <div class="wg-field" id="field-daily-cap">
-                        <label class="wg-label" for="input-daily-cap">Rolling 24-hour cap</label>
+                      <div class="wg-field" id="field-auto-approve-max">
+                        <label class="wg-label" for="input-auto-approve-max">Auto-approve ceiling</label>
                         <div class="wg-input-wrap">
                           <input
-                            id="input-daily-cap"
+                            id="input-auto-approve-max"
                             class="wg-input wg-input--with-suffix"
                             type="number"
                             step="0.01"
                             min="0.000001"
+                            value="1.00"
                             required
-                            aria-describedby="daily-cap-hint"
-                            data-error="daily-cap-error"
+                            aria-describedby="auto-max-hint"
+                            data-error="auto-max-error"
                           />
                           <span class="wg-input-suffix">tUSD8</span>
                         </div>
-                        <span id="daily-cap-hint" class="wg-helper">Resets automatically every 24 hours.</span>
-                        <span id="daily-cap-error" class="wg-error-text">
+                        <span id="auto-max-hint" class="wg-helper">Requests above this hold for review (&le; Max per payment).</span>
+                        <span id="auto-max-error" class="wg-error-text">
                           <span data-icon="alertTriangle" data-size="14"></span>
-                          <span>Daily cap must be at least the max per payment.</span>
+                          <span>Must be positive and &le; Max per payment.</span>
                         </span>
                       </div>
                     </div>
@@ -644,8 +836,84 @@
                   <hr class="wg-divider" />
 
                   <div class="wg-policy-section">
-                    <span class="wg-overline">Rate &amp; trust</span>
-                    <div class="wg-form-grid-2">
+                    <span class="wg-overline">Rolling window caps (0 = unlimited)</span>
+                    <div class="wg-form-grid-3">
+                      <div class="wg-field" id="field-daily-cap">
+                        <label class="wg-label" for="input-daily-cap">Daily cap (24h)</label>
+                        <div class="wg-input-wrap">
+                          <input
+                            id="input-daily-cap"
+                            class="wg-input wg-input--with-suffix"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value="15.00"
+                            required
+                            aria-describedby="daily-cap-hint"
+                            data-error="daily-cap-error"
+                          />
+                          <span class="wg-input-suffix">tUSD8</span>
+                        </div>
+                        <span id="daily-cap-hint" class="wg-helper">0 or &ge; Max/tx.</span>
+                        <span id="daily-cap-error" class="wg-error-text">
+                          <span data-icon="alertTriangle" data-size="14"></span>
+                          <span>Must be 0 or &ge; Max per payment.</span>
+                        </span>
+                      </div>
+
+                      <div class="wg-field" id="field-weekly-cap">
+                        <label class="wg-label" for="input-weekly-cap">Weekly cap (7d)</label>
+                        <div class="wg-input-wrap">
+                          <input
+                            id="input-weekly-cap"
+                            class="wg-input wg-input--with-suffix"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value="50.00"
+                            required
+                            aria-describedby="weekly-cap-hint"
+                            data-error="weekly-cap-error"
+                          />
+                          <span class="wg-input-suffix">tUSD8</span>
+                        </div>
+                        <span id="weekly-cap-hint" class="wg-helper">0 or &ge; Daily cap.</span>
+                        <span id="weekly-cap-error" class="wg-error-text">
+                          <span data-icon="alertTriangle" data-size="14"></span>
+                          <span>Must be 0 or &ge; Daily cap.</span>
+                        </span>
+                      </div>
+
+                      <div class="wg-field" id="field-monthly-cap">
+                        <label class="wg-label" for="input-monthly-cap">Monthly cap (30d)</label>
+                        <div class="wg-input-wrap">
+                          <input
+                            id="input-monthly-cap"
+                            class="wg-input wg-input--with-suffix"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value="150.00"
+                            required
+                            aria-describedby="monthly-cap-hint"
+                            data-error="monthly-cap-error"
+                          />
+                          <span class="wg-input-suffix">tUSD8</span>
+                        </div>
+                        <span id="monthly-cap-hint" class="wg-helper">0 or &ge; Weekly cap.</span>
+                        <span id="monthly-cap-error" class="wg-error-text">
+                          <span data-icon="alertTriangle" data-size="14"></span>
+                          <span>Must be 0 or &ge; Weekly cap.</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <hr class="wg-divider" />
+
+                  <div class="wg-policy-section">
+                    <span class="wg-overline">Rate, trust &amp; lifetime</span>
+                    <div class="wg-form-grid-3">
                       <div class="wg-field">
                         <label class="wg-label" for="input-cooldown">Cooldown</label>
                         <div class="wg-input-wrap">
@@ -655,13 +923,14 @@
                             type="number"
                             min="0"
                             step="1"
+                            value="10"
                             required
                             aria-describedby="cooldown-hint"
                             data-error="cooldown-error"
                           />
                           <span class="wg-input-suffix">sec</span>
                         </div>
-                        <span id="cooldown-hint" class="wg-helper">Minimum wait between payments (0 or higher).</span>
+                        <span id="cooldown-hint" class="wg-helper">Minimum interval between calls.</span>
                         <span id="cooldown-error" class="wg-error-text">
                           <span data-icon="alertTriangle" data-size="14"></span>
                           <span>Enter 0 or more seconds.</span>
@@ -678,26 +947,20 @@
                             min="0"
                             max="100"
                             step="1"
+                            value="70"
                             required
                             aria-describedby="min-rep-hint"
                             data-error="min-rep-error"
                           />
                           <span class="wg-input-suffix">/ 100</span>
                         </div>
-                        <span id="min-rep-hint" class="wg-helper">Counterparties below this score pause for review (0–100).</span>
+                        <span id="min-rep-hint" class="wg-helper">Unattested entities cap at 65.</span>
                         <span id="min-rep-error" class="wg-error-text">
                           <span data-icon="alertTriangle" data-size="14"></span>
                           <span>Enter a score between 0 and 100.</span>
                         </span>
                       </div>
-                    </div>
-                  </div>
 
-                  <hr class="wg-divider" />
-
-                  <div class="wg-policy-section">
-                    <span class="wg-overline">Lifetime</span>
-                    <div class="wg-form-grid-2">
                       <div class="wg-field">
                         <label class="wg-label" for="input-expiry-days">Session validity</label>
                         <div class="wg-input-wrap">
@@ -715,22 +978,36 @@
                           />
                           <span class="wg-input-suffix">days</span>
                         </div>
-                        <span id="expiry-hint" class="wg-helper">Allowed range: 1 to 365 days.</span>
+                        <span id="expiry-hint" class="wg-helper">Allowed range: 1–365 days.</span>
                         <span id="expiry-error" class="wg-error-text">
                           <span data-icon="alertTriangle" data-size="14"></span>
                           <span>Enter between 1 and 365 days.</span>
                         </span>
                       </div>
                     </div>
+
+                    <div class="wg-checkbox-stack">
+                      <label class="wg-checkbox" for="input-allowlist-only">
+                        <input type="checkbox" id="input-allowlist-only" />
+                        <span>Restrict agent strictly to my Vault Allowlist (hard-reverts unknown recipients)</span>
+                      </label>
+                      <label class="wg-checkbox" for="input-require-intent">
+                        <input type="checkbox" id="input-require-intent" />
+                        <span>Require pre-approved single-use cryptographic <code class="wg-inline-code">intentHash</code> per task</span>
+                      </label>
+                    </div>
                   </div>
 
                   <div class="wg-policy-preview" id="policy-live-preview">
-                    Agent can spend up to 5.00 tUSD8 per payment, 20.00 tUSD8 per day, one payment every 15s, for 30 days.
+                    Agent can spend up to 5.00 tUSD8/tx (auto-approve &le; 1.00 tUSD8), 15.00/day, 50.00/week, 150.00/month, every 10s for 30 days.
                   </div>
 
                   <div class="wg-actions-row wg-actions-row--end">
-                    <button type="submit" id="btn-save-policy" class="wg-btn wg-btn--primary" disabled>
-                      Save policy
+                    <button type="button" id="btn-revoke-single-session" class="wg-btn wg-btn--secondary">
+                      Revoke this key
+                    </button>
+                    <button type="submit" id="btn-save-policy" class="wg-btn wg-btn--primary">
+                      Save session rules
                     </button>
                   </div>
                 </form>
@@ -742,7 +1019,7 @@
               <div class="wg-card">
                 <div class="wg-card__title-group">
                   <h3>Intent approvals</h3>
-                  <p class="wg-card__desc">Pre-approve a single-use cryptographic commitment so the agent can only pay the exact recipient and amount.</p>
+                  <p class="wg-card__desc">Pre-approve a single-use cryptographic commitment on your active vault when <code class="wg-inline-code">requirePreApprovedIntent</code> is enabled.</p>
                 </div>
 
                 <form id="form-intent" class="wg-form" novalidate>
@@ -754,6 +1031,9 @@
                       type="text"
                       required
                       placeholder="research-api-task-001"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
                       aria-describedby="intent-task-hint"
                       data-error="intent-task-error"
                     />
@@ -774,6 +1054,9 @@
                           type="text"
                           required
                           pattern="0x[a-fA-F0-9]{40}"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
                           aria-describedby="intent-rec-hint"
                           data-error="intent-rec-error"
                         />
@@ -833,19 +1116,19 @@
 
                   <div class="wg-actions-row">
                     <button type="submit" id="btn-approve-intent" class="wg-btn wg-btn--primary">Approve intent</button>
-                    <button type="button" id="btn-exec-direct-intent" class="wg-btn wg-btn--secondary">Execute via agent</button>
+                    <button type="button" id="btn-exec-direct-intent" class="wg-btn wg-btn--secondary">Execute via MCP token</button>
                     <button type="button" id="btn-revoke-intent" class="wg-btn wg-btn--tertiary">Revoke intent</button>
                   </div>
                 </form>
               </div>
             </div>
 
-            <!-- Sub-tab 4: Reputation -->
+            <!-- Sub-tab 4: Counterparty Trust & Vault Allowlist/Denylist -->
             <div class="wg-policy-panel" id="policy-tab-reputation" hidden>
               <div class="wg-card">
                 <div class="wg-card__title-group">
-                  <h3>Counterparty reputation</h3>
-                  <p class="wg-card__desc">Inspect ERC-8004 identities and trust scores against your session minimum.</p>
+                  <h3>Counterparty rules &amp; ERC-8004 v2 trust inspector</h3>
+                  <p class="wg-card__desc">Manage your vault's personal Allowlist/Denylist and inspect Sybil-hardened on-chain reputation (unattested identities cap at &le; 65/100).</p>
                 </div>
 
                 <form id="form-erc8004-lookup" class="wg-form" novalidate>
@@ -859,6 +1142,9 @@
                           type="text"
                           required
                           pattern="0x[a-fA-F0-9]{40}"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
                           aria-describedby="rep-addr-hint"
                           data-error="rep-addr-error"
                         />
@@ -871,7 +1157,7 @@
                       </div>
                       <button type="submit" class="wg-btn wg-btn--secondary">Inspect</button>
                     </div>
-                    <span id="rep-addr-hint" class="wg-helper">Check any address or select a preset counterparty.</span>
+                    <span id="rep-addr-hint" class="wg-helper">Inspect any EVM address or pick a testbed preset below.</span>
                     <span id="rep-addr-error" class="wg-error-text">
                       <span data-icon="alertTriangle" data-size="14"></span>
                       <span>Enter a valid 42-character EVM address.</span>
@@ -879,13 +1165,13 @@
                   </div>
 
                   <div class="wg-actions-row">
-                    <button type="button" id="btn-fill-trusted" class="wg-btn wg-btn--secondary wg-btn--sm">Trusted</button>
-                    <button type="button" id="btn-fill-untrusted" class="wg-btn wg-btn--secondary wg-btn--sm">Untrusted</button>
+                    <button type="button" id="btn-fill-trusted" class="wg-btn wg-btn--secondary wg-btn--sm">Attested oracle</button>
+                    <button type="button" id="btn-fill-untrusted" class="wg-btn wg-btn--secondary wg-btn--sm">Unattested endpoint</button>
                     <button type="button" id="btn-fill-attacker" class="wg-btn wg-btn--secondary wg-btn--sm">Unregistered</button>
                   </div>
                 </form>
 
-                <!-- Result Gauge Card -->
+                <!-- Result Gauge & V2 Sybil-Hardened Breakdown Card -->
                 <div class="wg-rep-summary" id="erc8004-result">
                   <div class="wg-rep-score-head">
                     <div>
@@ -897,12 +1183,24 @@
                   <div id="rep-gauge-slot"></div>
                   <div class="wg-rep-meta-grid">
                     <div class="wg-kv">
-                      <span class="wg-kv__label">Identity NFT</span>
-                      <span class="wg-kv__value wg-mono" id="rep-agent-id">—</span>
+                      <span class="wg-kv__label">Trust tier</span>
+                      <span class="wg-kv__value" id="rep-tier">—</span>
                     </div>
                     <div class="wg-kv">
-                      <span class="wg-kv__label">Client feedback</span>
-                      <span class="wg-kv__value wg-tabular" id="rep-feedback">—</span>
+                      <span class="wg-kv__label">Attested / community</span>
+                      <span class="wg-kv__value wg-tabular" id="rep-breakdown">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Your vault rule</span>
+                      <span class="wg-kv__value" id="rep-vault-rule">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Verified payers</span>
+                      <span class="wg-kv__value wg-tabular" id="rep-payers">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Settled volume</span>
+                      <span class="wg-kv__value wg-tabular" id="rep-volume">—</span>
                     </div>
                     <div class="wg-kv">
                       <span class="wg-kv__label">Metadata URI</span>
@@ -911,12 +1209,21 @@
                   </div>
                 </div>
 
+                <div class="wg-actions-row">
+                  <button type="button" id="btn-allowlist-toggle" class="wg-btn wg-btn--secondary wg-btn--sm">
+                    Allowlist on my vault
+                  </button>
+                  <button type="button" id="btn-denylist-toggle" class="wg-btn wg-btn--secondary wg-btn--sm">
+                    Denylist on my vault
+                  </button>
+                </div>
+
                 <hr class="wg-divider" />
 
                 <form id="form-erc8004-update" class="wg-form" novalidate>
                   <div class="wg-form-grid-2">
                     <div class="wg-field">
-                      <label class="wg-label" for="input-rep-score">New trust score</label>
+                      <label class="wg-label" for="input-rep-score">Feedback / attestation score</label>
                       <div class="wg-input-wrap">
                         <input
                           id="input-rep-score"
@@ -925,14 +1232,14 @@
                           min="0"
                           max="100"
                           step="1"
-                          value="92"
+                          value="90"
                           required
                           aria-describedby="rep-score-hint"
                           data-error="rep-score-error"
                         />
                         <span class="wg-input-suffix">/ 100</span>
                       </div>
-                      <span id="rep-score-hint" class="wg-helper">Valid range: 0 to 100.</span>
+                      <span id="rep-score-hint" class="wg-helper">Verified feedback requires &ge; 0.05 tUSD8 settled via your vault.</span>
                       <span id="rep-score-error" class="wg-error-text">
                         <span data-icon="alertTriangle" data-size="14"></span>
                         <span>Enter a score between 0 and 100.</span>
@@ -940,23 +1247,26 @@
                     </div>
 
                     <div class="wg-field">
-                      <label class="wg-label" for="input-rep-uri">Metadata URI</label>
+                      <label class="wg-label" for="input-rep-uri">Identity metadata URI</label>
                       <input
                         id="input-rep-uri"
                         class="wg-input"
                         type="text"
                         value="/erc8004/trusted-oracle.json"
                         placeholder="https://… or ipfs://…"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
                         aria-describedby="rep-uri-hint"
                       />
-                      <span id="rep-uri-hint" class="wg-helper">Registration metadata JSON URL.</span>
+                      <span id="rep-uri-hint" class="wg-helper">Used when registering an ERC-8004 v2 identity NFT.</span>
                     </div>
                   </div>
 
                   <div class="wg-actions-row">
-                    <button type="submit" id="btn-set-score" class="wg-btn wg-btn--primary">Update score</button>
-                    <button type="button" id="btn-give-feedback" class="wg-btn wg-btn--secondary">Submit feedback</button>
-                    <button type="button" id="btn-register-identity" class="wg-btn wg-btn--tertiary">Register identity</button>
+                    <button type="button" id="btn-give-feedback" class="wg-btn wg-btn--primary">Submit verified feedback</button>
+                    <button type="button" id="btn-register-identity" class="wg-btn wg-btn--secondary">Register identity</button>
+                    <button type="submit" id="btn-set-score" class="wg-btn wg-btn--tertiary" title="Authorized protocol attestors only">Set attested score</button>
                   </div>
                 </form>
               </div>
@@ -966,24 +1276,181 @@
             <div class="wg-card wg-danger-zone">
               <div class="wg-danger-zone__row">
                 <div class="wg-card__title-group">
-                  <h3>Danger zone</h3>
+                  <h3>Emergency agent kill-switch</h3>
                   <p class="wg-card__desc">
-                    Revoking the active session immediately stops all autonomous agent payments on-chain until you configure a new session.
+                    Broadcasts <code class="wg-inline-code">emergencyRevokeAll()</code> on your active smart vault, immediately disabling every agent session key on-chain until you authorize a new session.
                   </p>
                 </div>
                 <button type="button" id="btn-open-kill-switch" class="wg-btn wg-btn--destructive">
-                  Revoke session
+                  Revoke all sessions
                 </button>
               </div>
             </div>
           </section>
 
           <!-- ===============================================================
-               PAGE 3: QUARANTINE (One-line summary + Table or EmptyState)
+               PAGE 3: AI AGENTS & STREAMABLE HTTP MCP
+               =============================================================== -->
+          <section class="wg-view" id="view-mcp" hidden>
+            <div class="wg-mcp-grid">
+              <!-- Guided MCP Pairing Form -->
+              <div class="wg-card">
+                <div class="wg-card__title-group">
+                  <h3>Connect AI agent via MCP</h3>
+                  <p class="wg-card__desc">
+                    Pair Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP agents to your personal vault. Your wallet key never leaves your extension; scoped session keys use split-secret <code class="wg-inline-code">HKDF-SHA256 + AES-256-GCM</code> wrapping.
+                  </p>
+                </div>
+
+                <form id="form-connect-mcp" class="wg-form" novalidate>
+                  <div class="wg-form-grid-2">
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-name">Agent name</label>
+                      <input
+                        id="input-mcp-name"
+                        class="wg-input"
+                        type="text"
+                        required
+                        value="Cursor / Claude MCP Agent"
+                        aria-describedby="mcp-name-hint"
+                        data-error="mcp-name-error"
+                      />
+                      <span id="mcp-name-hint" class="wg-helper">Shown in Pending Approvals and logs.</span>
+                      <span id="mcp-name-error" class="wg-error-text">
+                        <span data-icon="alertTriangle" data-size="14"></span>
+                        <span>Enter an agent name.</span>
+                      </span>
+                    </div>
+
+                    <div class="wg-field">
+                      <label class="wg-label" for="select-mcp-custody">Key architecture</label>
+                      <select id="select-mcp-custody" class="wg-select">
+                        <option value="envelope">Remote HTTP MCP (Split-Secret Encrypted)</option>
+                        <option value="self_custody">Self-Custody Local EIP-712 Signer</option>
+                      </select>
+                      <span class="wg-helper">Remote HTTP works out of the box with zero local keys.</span>
+                    </div>
+                  </div>
+
+                  <div class="wg-form-grid-2">
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-max-tx">Max per payment</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-max-tx" class="wg-input wg-input--with-suffix" type="number" step="0.01" min="0.000001" value="1.00" required />
+                        <span class="wg-input-suffix">tUSD8</span>
+                      </div>
+                    </div>
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-auto-max">Auto-approve ceiling</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-auto-max" class="wg-input wg-input--with-suffix" type="number" step="0.01" min="0.000001" value="0.50" required />
+                        <span class="wg-input-suffix">tUSD8</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="wg-form-grid-3">
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-daily">Daily cap</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-daily" class="wg-input wg-input--with-suffix" type="number" step="0.01" min="0" value="5.00" required />
+                        <span class="wg-input-suffix">tUSD8</span>
+                      </div>
+                    </div>
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-weekly">Weekly cap</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-weekly" class="wg-input wg-input--with-suffix" type="number" step="0.01" min="0" value="20.00" required />
+                        <span class="wg-input-suffix">tUSD8</span>
+                      </div>
+                    </div>
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-monthly">Monthly cap</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-monthly" class="wg-input wg-input--with-suffix" type="number" step="0.01" min="0" value="60.00" required />
+                        <span class="wg-input-suffix">tUSD8</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="wg-form-grid-3">
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-cooldown">Cooldown</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-cooldown" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" value="5" required />
+                        <span class="wg-input-suffix">sec</span>
+                      </div>
+                    </div>
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-min-rep">Min trust</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-min-rep" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" max="100" value="70" required />
+                        <span class="wg-input-suffix">/ 100</span>
+                      </div>
+                    </div>
+                    <div class="wg-field">
+                      <label class="wg-label" for="input-mcp-days">Expiry</label>
+                      <div class="wg-input-wrap">
+                        <input id="input-mcp-days" class="wg-input wg-input--with-suffix" type="number" step="1" min="1" max="365" value="14" required />
+                        <span class="wg-input-suffix">days</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="wg-actions-row">
+                    <button type="submit" id="btn-create-mcp-agent" class="wg-btn wg-btn--primary">
+                      <span data-icon="key" data-size="16"></span>
+                      <span>Authorize on-chain &amp; generate MCP config</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Active MCP Agent Connections Card -->
+              <div class="wg-card wg-card--flush">
+                <div class="wg-card__header wg-card__header--bordered">
+                  <div class="wg-card__title-group">
+                    <h3>Paired MCP agent connections</h3>
+                    <p class="wg-card__desc">
+                      Streamable HTTP endpoint: <code id="mcp-server-url-inline" class="wg-inline-code">/api/mcp</code> · Revoke tokens off-chain (&lt;50ms) or kill keys on-chain.
+                    </p>
+                  </div>
+                  <button type="button" id="btn-refresh-agents" class="wg-btn wg-btn--secondary wg-btn--sm">
+                    <span data-icon="refreshCw" data-size="15"></span>
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                <div id="mcp-agents-empty"></div>
+
+                <div class="wg-table-scroll" id="mcp-agents-table-wrap" hidden>
+                  <table class="wg-table" aria-label="Paired MCP agents">
+                    <thead>
+                      <tr>
+                        <th scope="col">Agent</th>
+                        <th scope="col">Session key</th>
+                        <th scope="col">Token</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="is-num">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mcp-agents-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               PAGE 4: QUARANTINE / PENDING APPROVALS
                =============================================================== -->
           <section class="wg-view" id="view-quarantine" hidden>
             <div class="wg-quarantine-summary">
-              <p class="wg-page-lead" id="quarantine-summary-line">Checking held payments…</p>
+              <p class="wg-page-lead" id="quarantine-summary-line">Connect a wallet and select a vault to view held payments.</p>
+              <button type="button" id="btn-refresh-quarantine" class="wg-btn wg-btn--secondary wg-btn--sm">
+                <span data-icon="refreshCw" data-size="15"></span>
+                <span>Refresh queue</span>
+              </button>
             </div>
 
             <div id="quarantine-unlock-slot" hidden></div>
@@ -998,11 +1465,12 @@
                   <thead>
                     <tr>
                       <th scope="col">ID</th>
+                      <th scope="col">Hold reason</th>
+                      <th scope="col">Agent &amp; context</th>
                       <th scope="col">Recipient</th>
                       <th scope="col">Score</th>
                       <th scope="col" class="is-num">Amount</th>
                       <th scope="col">Age</th>
-                      <th scope="col">Status</th>
                       <th scope="col" class="is-num">Actions</th>
                     </tr>
                   </thead>
@@ -1013,7 +1481,7 @@
           </section>
 
           <!-- ===============================================================
-               PAGE 4: AUDIT LOG (Filter bar + Search + Range + Drawer)
+               PAGE 5: AUDIT LOG (Isolated Per-Vault Stream + Drawer)
                =============================================================== -->
           <section class="wg-view" id="view-audit" hidden>
             <div class="wg-audit-toolbar">
@@ -1033,6 +1501,9 @@
                     class="wg-input wg-search-input"
                     type="search"
                     placeholder="Search hash or address"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
                     aria-label="Search audit events by hash or address"
                   />
                 </div>
@@ -1082,27 +1553,27 @@
           </section>
 
           <!-- ===============================================================
-               PAGE 5: DOCUMENTATION (200px Sticky TOC + 720px Content)
+               PAGE 6: DOCUMENTATION (200px Sticky TOC + 720px Content)
                =============================================================== -->
           <section class="wg-view" id="view-docs" hidden>
             <div class="wg-docs-layout">
               <nav class="wg-docs-toc" aria-label="On this page">
                 <span class="wg-overline wg-docs-toc__title">On this page</span>
                 <a href="#doc-sec-contracts" class="wg-docs-toc__link is-active">Live contracts</a>
-                <a href="#doc-sec-firewall" class="wg-docs-toc__link">Three-layer firewall</a>
-                <a href="#doc-sec-intent" class="wg-docs-toc__link">Intent binding</a>
-                <a href="#doc-sec-erc8004" class="wg-docs-toc__link">Reputation &amp; escrow</a>
-                <a href="#doc-sec-session" class="wg-docs-toc__link">Session limits</a>
-                <a href="#doc-sec-x402" class="wg-docs-toc__link">x402 handshake</a>
+                <a href="#doc-sec-firewall" class="wg-docs-toc__link">Multi-user vault firewall</a>
+                <a href="#doc-sec-intent" class="wg-docs-toc__link">EIP-712 &amp; split-secret MCP</a>
+                <a href="#doc-sec-erc8004" class="wg-docs-toc__link">Sybil-hardened ERC-8004 v2</a>
+                <a href="#doc-sec-session" class="wg-docs-toc__link">Rolling caps &amp; modes</a>
+                <a href="#doc-sec-x402" class="wg-docs-toc__link">MCP &amp; x402 handshake</a>
                 <a href="#doc-sec-errors" class="wg-docs-toc__link">Error reference</a>
               </nav>
 
               <div class="wg-docs-content" id="docs-content">
                 <div class="wg-card__header">
                   <div class="wg-card__title-group">
-                    <h2>Architecture and protocol reference</h2>
+                    <h2>WardGate v2 architecture &amp; security reference</h2>
                     <p class="wg-card__desc">
-                      WardGate enforces payment bounds, cryptographic intent binding, and ERC-8004 trust checks on QDay Aevum Testnet (Chain 44005) settling in 6-decimal tUSD8.
+                      Isolated EIP-1167 smart vaults, multi-window caps, Automatic vs. Manual modes, Sybil-hardened ERC-8004 v2 reputation, and Streamable HTTP MCP on QDay Aevum Testnet (Chain 44005).
                     </p>
                   </div>
                   <button type="button" id="btn-toggle-doc-motion" class="wg-btn wg-btn--secondary wg-btn--sm">
@@ -1118,15 +1589,15 @@
                     <a href="#doc-sec-contracts" class="wg-anchor-link" aria-label="Link to Live contracts">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    All balances, policies, intent commitments, reputation scores, and held payments live directly on QDay Aevum with no external database.
+                    Every user deploys an isolated <code class="wg-inline-code">WardGateVaultV2</code> clone via <code class="wg-inline-code">WardGateVaultFactory</code> settling in official 6-decimal <code class="wg-inline-code">tUSD8</code>.
                   </p>
                   <div class="wg-card wg-card--flush">
                     <div class="wg-table-scroll">
-                      <table class="wg-table" aria-label="Deployed WardGate contracts">
+                      <table class="wg-table" aria-label="Deployed WardGate v2 contracts">
                         <thead>
                           <tr>
-                            <th scope="col">Name</th>
-                            <th scope="col">Purpose</th>
+                            <th scope="col">Component</th>
+                            <th scope="col">Scope &amp; purpose</th>
                             <th scope="col">Address</th>
                           </tr>
                         </thead>
@@ -1136,50 +1607,47 @@
                   </div>
                 </article>
 
-                <!-- 2. Three-Layer Firewall -->
+                <!-- 2. Multi-User Vault Firewall -->
                 <article class="wg-doc-section" id="doc-sec-firewall">
                   <div class="wg-doc-heading">
-                    <h2>Three-layer firewall</h2>
-                    <a href="#doc-sec-firewall" class="wg-anchor-link" aria-label="Link to Three-layer firewall">#</a>
+                    <h2>Multi-user vault firewall</h2>
+                    <a href="#doc-sec-firewall" class="wg-anchor-link" aria-label="Link to Multi-user vault firewall">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Every call to <code class="wg-inline-code">executeAgentPayment</code> runs six atomic checks before a single unit of tUSD8 can move:
+                    Each user's EIP-1167 clone (~62k gas via <code class="wg-inline-code">Clones.cloneDeterministic</code>) executes deterministic checks before a single unit of tUSD8 can move:
                   </p>
                   <ol class="wg-doc-list">
-                    <li><strong>Session active:</strong> Verifies the signer key is enabled and has not expired.</li>
-                    <li><strong>Cooldown:</strong> Enforces the minimum wait time since the last settled payment.</li>
-                    <li><strong>Per-payment limit:</strong> Blocks transfers above the single-transaction cap.</li>
-                    <li><strong>24-hour allowance:</strong> Tracks rolling daily spend and resets automatically after 24 hours.</li>
-                    <li><strong>Intent hash:</strong> Verifies and consumes the owner's single-use commitment hash.</li>
-                    <li><strong>Reputation check:</strong> Settles autonomously when the recipient meets the trust floor, or holds funds for owner review.</li>
+                    <li><strong>Session &amp; list guards:</strong> Verifies active, non-expired <code class="wg-inline-code">sessionKey</code> and checks <code class="wg-inline-code">denylistedRecipients</code> and <code class="wg-inline-code">allowlistOnly</code>.</li>
+                    <li><strong>Replay &amp; multi-window caps:</strong> Consumes single-use <code class="wg-inline-code">taskId</code> and enforces <code class="wg-inline-code">maxPerTx</code> plus rolling <strong>24h daily, 7d weekly, and 30d monthly</strong> limits.</li>
+                    <li><strong>Mode &amp; trust routing:</strong> Holds 100% of requests in <code class="wg-inline-code">MANUAL_APPROVAL</code> mode; in <code class="wg-inline-code">AUTOMATIC</code> mode, settles instantly only within <code class="wg-inline-code">autoApproveMaxTx</code> when counterparty trust passes.</li>
                   </ol>
 
                   <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">On-chain inspection pipeline</span>
-                    <svg viewBox="0 0 520 170" class="wg-svg" role="img" aria-label="Payment passes sequentially through Session limits, Intent hash, and Reputation gates">
+                    <span class="wg-diagram-caption">On-chain WardGateVaultV2 inspection pipeline</span>
+                    <svg viewBox="0 0 520 170" class="wg-svg" role="img" aria-label="Payment passes sequentially through rolling caps, replay lock, and mode or trust gates">
                       <line x1="56" y1="86" x2="464" y2="86" class="wg-svg-track" />
                       <g transform="translate(12, 54)">
                         <rect width="84" height="64" rx="8" class="wg-svg-node" />
-                        <text x="42" y="29" class="wg-svg-title">Agent key</text>
-                        <text x="42" y="47" class="wg-svg-sub">0 tUSD8</text>
+                        <text x="42" y="29" class="wg-svg-title">MCP Agent</text>
+                        <text x="42" y="47" class="wg-svg-sub">EIP-712 sig</text>
                       </g>
                       <g transform="translate(116, 42)">
                         <rect width="88" height="88" rx="8" class="wg-svg-node wg-svg-node--accent" />
-                        <text x="44" y="34" class="wg-svg-title">Limits</text>
-                        <text x="44" y="54" class="wg-svg-sub">Cooldown</text>
-                        <text x="44" y="70" class="wg-svg-sub">24h cap</text>
+                        <text x="44" y="34" class="wg-svg-title">Windows</text>
+                        <text x="44" y="54" class="wg-svg-sub">24h / 7d</text>
+                        <text x="44" y="70" class="wg-svg-sub">30d cap</text>
                       </g>
                       <g transform="translate(222, 42)">
                         <rect width="88" height="88" rx="8" class="wg-svg-node wg-svg-node--accent" />
-                        <text x="44" y="34" class="wg-svg-title">Intent</text>
-                        <text x="44" y="54" class="wg-svg-sub">keccak256</text>
-                        <text x="44" y="70" class="wg-svg-sub">1-use lock</text>
+                        <text x="44" y="34" class="wg-svg-title">Task Lock</text>
+                        <text x="44" y="54" class="wg-svg-sub">usedTaskIds</text>
+                        <text x="44" y="70" class="wg-svg-sub">Allow / Deny</text>
                       </g>
                       <g transform="translate(328, 42)">
                         <rect width="88" height="88" rx="8" class="wg-svg-node wg-svg-node--success" />
-                        <text x="44" y="34" class="wg-svg-title">Trust</text>
-                        <text x="44" y="54" class="wg-svg-sub">ERC-8004</text>
-                        <text x="44" y="70" class="wg-svg-sub">score &ge; min</text>
+                        <text x="44" y="34" class="wg-svg-title">Mode &amp; Trust</text>
+                        <text x="44" y="54" class="wg-svg-sub">ERC-8004 v2</text>
+                        <text x="44" y="70" class="wg-svg-sub">Auto / Manual</text>
                       </g>
                       <g transform="translate(432, 54)">
                         <rect width="76" height="64" rx="8" class="wg-svg-node wg-svg-node--success" />
@@ -1191,75 +1659,61 @@
                   </div>
                 </article>
 
-                <!-- 3. Intent Binding -->
+                <!-- 3. EIP-712 & Split-Secret MCP -->
                 <article class="wg-doc-section" id="doc-sec-intent">
                   <div class="wg-doc-heading">
-                    <h2>Intent binding</h2>
-                    <a href="#doc-sec-intent" class="wg-anchor-link" aria-label="Link to Intent binding">#</a>
+                    <h2>EIP-712 session signatures &amp; split-secret MCP</h2>
+                    <a href="#doc-sec-intent" class="wg-anchor-link" aria-label="Link to EIP-712 and split-secret MCP">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Before an agent executes a paid call, the vault owner pre-approves an exact commitment hash on-chain. Any prompt injection that alters the recipient or inflates the amount produces a different hash and reverts deterministically.
+                    MCP session keys hold zero tUSD8 and need zero manual tQDAY gas funding—signing domain-bound EIP-712 <code class="wg-inline-code">AgentPaymentRequest</code> payloads relayed to your personal vault.
                   </p>
                   <div class="wg-code-box">
-                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="intentHash = keccak256(abi.encode(taskId, recipient, amount))" aria-label="Copy formula" title="Copy">
+                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="hkdfKey = HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)" aria-label="Copy formula" title="Copy">
                       <span data-icon="copy" data-size="16"></span>
                     </button>
-                    <pre class="wg-code-pre">intentHash = keccak256(abi.encode(taskId, recipient, amount))</pre>
+                    <pre class="wg-code-pre">hkdfKey = HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)</pre>
                   </div>
-
-                  <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">Authorized payment vs. prompt-injected request</span>
-                    <svg viewBox="0 0 520 200" class="wg-svg" role="img" aria-label="Valid intent hash passes while tampered payload is blocked">
-                      <text x="16" y="28" class="wg-svg-label wg-svg-label--success">Approved intent (exact recipient and amount)</text>
-                      <line x1="24" y1="62" x2="484" y2="62" class="wg-svg-track wg-svg-track--success" />
-                      <rect x="200" y="38" width="120" height="48" rx="8" class="wg-svg-node wg-svg-node--success" />
-                      <text x="260" y="59" class="wg-svg-title">Intent match</text>
-                      <text x="260" y="75" class="wg-svg-sub">Consumed once</text>
-                      <rect x="410" y="42" width="90" height="40" rx="8" class="wg-svg-node wg-svg-node--success" />
-                      <text x="455" y="66" class="wg-svg-title">Verified</text>
-                      <circle cx="30" cy="62" r="5" class="wg-svg-dot--success wg-anim-valid" />
-
-                      <text x="16" y="128" class="wg-svg-label wg-svg-label--danger">Tampered payload (hijacked recipient or 10x amount)</text>
-                      <line x1="24" y1="162" x2="255" y2="162" class="wg-svg-track" />
-                      <line x1="255" y1="162" x2="484" y2="162" class="wg-svg-track wg-svg-track--danger" />
-                      <rect x="200" y="138" width="120" height="48" rx="8" class="wg-svg-node wg-svg-node--danger" />
-                      <text x="260" y="159" class="wg-svg-title">Hash mismatch</text>
-                      <text x="260" y="175" class="wg-svg-sub">IntentMismatch</text>
-                      <rect x="410" y="142" width="90" height="40" rx="8" class="wg-svg-node wg-svg-node--danger" />
-                      <text x="455" y="166" class="wg-svg-title">Blocked</text>
-                      <circle cx="30" cy="162" r="5" class="wg-svg-dot--danger wg-anim-blocked" />
-                    </svg>
-                  </div>
+                  <ul class="wg-doc-list">
+                    <li><strong>Split-secret envelope:</strong> Database stores only <code class="wg-inline-code">SHA-256(mcpToken)</code> and AES-256-GCM ciphertext; neither a DB dump nor server pepper alone can unwrap a session key.</li>
+                    <li><strong>Receipt anti-replay:</strong> Verified <code class="wg-inline-code">(txHash, logIndex, resource)</code> tuples are atomically locked in <code class="wg-inline-code">consumed_x402_proofs</code>.</li>
+                  </ul>
                 </article>
 
-                <!-- 4. Reputation & Escrow -->
+                <!-- 4. Sybil-Hardened ERC-8004 v2 -->
                 <article class="wg-doc-section" id="doc-sec-erc8004">
                   <div class="wg-doc-heading">
-                    <h2>Reputation &amp; quarantine escrow</h2>
-                    <a href="#doc-sec-erc8004" class="wg-anchor-link" aria-label="Link to Reputation and quarantine escrow">#</a>
+                    <h2>Sybil-hardened ERC-8004 v2 &amp; escrow</h2>
+                    <a href="#doc-sec-erc8004" class="wg-anchor-link" aria-label="Link to Sybil-hardened ERC-8004 v2">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Counterparty identities are registered as ERC-721 tokens in <code class="wg-inline-code">ERC8004Registry</code> with a normalized 0–100 trust score. Payments to recipients below your policy minimum never transfer funds automatically—they are isolated in escrow until you approve or reject them.
+                    <code class="wg-inline-code">ERC8004RegistryV2.sol</code> gates community reviews on verified vault settlements (&ge; 0.05 tUSD8, 1 active vote per owner) and caps unattested identities at &le; 65/100 so they pause safely in Quarantine under the default 70 floor.
                   </p>
+                  <div class="wg-code-box">
+                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="bayesian = (5 * 35 + verifiedScoreSum) / (5 + activeUniqueVaultVoters)" aria-label="Copy Bayesian formula" title="Copy">
+                      <span data-icon="copy" data-size="16"></span>
+                    </button>
+                    <pre class="wg-code-pre">bayesian = (5 * 35 + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
+                  </div>
                   <div id="doc-escrow-callout"></div>
 
                   <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">Trust routing into instant settlement or review escrow</span>
-                    <svg viewBox="0 0 520 220" class="wg-svg" role="img" aria-label="High score settles immediately while low score pauses in quarantine escrow">
+                    <span class="wg-diagram-caption">Mode &amp; ERC-8004 v2 trust routing</span>
+                    <svg viewBox="0 0 520 220" class="wg-svg" role="img" aria-label="Automatic mode and high trust settles; manual mode or unattested score pauses for owner approval">
                       <path d="M 46 110 L 180 110" class="wg-svg-track" />
                       <path d="M 244 92 C 296 92, 304 52, 360 52" class="wg-svg-track wg-svg-track--success" />
                       <path d="M 244 128 C 296 128, 304 168, 360 168" class="wg-svg-track wg-svg-track--warning" />
                       <rect x="14" y="84" width="80" height="52" rx="8" class="wg-svg-node" />
-                      <text x="54" y="107" class="wg-svg-title">Payment</text>
-                      <text x="54" y="123" class="wg-svg-sub">Intent OK</text>
+                      <text x="54" y="107" class="wg-svg-title">Request</text>
+                      <text x="54" y="123" class="wg-svg-sub">Caps OK</text>
                       <rect x="146" y="72" width="114" height="76" rx="8" class="wg-svg-node wg-svg-node--accent" />
-                      <text x="203" y="104" class="wg-svg-title">Score check</text>
-                      <text x="203" y="123" class="wg-svg-sub">min floor 70</text>
+                      <text x="203" y="104" class="wg-svg-title">Mode &amp; trust</text>
+                      <text x="203" y="123" class="wg-svg-sub">floor 70</text>
                       <rect x="358" y="24" width="146" height="56" rx="8" class="wg-svg-node wg-svg-node--success" />
-                      <text x="431" y="48" class="wg-svg-title">Score &ge; 70</text>
+                      <text x="431" y="48" class="wg-svg-title">Auto + Trusted</text>
                       <text x="431" y="65" class="wg-svg-sub">Settles instantly</text>
                       <rect x="358" y="140" width="146" height="56" rx="8" class="wg-svg-node wg-svg-node--warning" />
-                      <text x="431" y="164" class="wg-svg-title">Score &lt; 70</text>
+                      <text x="431" y="164" class="wg-svg-title">Manual or &lt; 70</text>
                       <text x="431" y="181" class="wg-svg-sub">Held for review</text>
                       <circle cx="46" cy="110" r="5" class="wg-svg-dot--success wg-anim-branch-ok" />
                       <circle cx="46" cy="110" r="5" class="wg-svg-dot--warning wg-anim-branch-warn" />
@@ -1267,51 +1721,31 @@
                   </div>
                 </article>
 
-                <!-- 5. Session Limits & Kill-Switch -->
+                <!-- 5. Rolling Caps & Modes -->
                 <article class="wg-doc-section" id="doc-sec-session">
                   <div class="wg-doc-heading">
-                    <h2>Session limits &amp; kill-switch</h2>
-                    <a href="#doc-sec-session" class="wg-anchor-link" aria-label="Link to Session limits and kill-switch">#</a>
+                    <h2>Multi-window caps &amp; kill-switch</h2>
+                    <a href="#doc-sec-session" class="wg-anchor-link" aria-label="Link to Multi-window caps and kill-switch">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    The serverless agent holds only gas (tQDAY) and zero treasury tokens. Spending caps, velocity cooldowns, and session expiration live inside the vault contract, backed by a single-transaction emergency revoke.
+                    Every session enforces rolling 24h, 7d, and 30d ceilings simultaneously, reserving budget upon Quarantine entry so spam cannot lock excess liquidity, and refunding window spend when rejected.
                   </p>
                   <div id="doc-killswitch-callout"></div>
-
-                  <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">Cooldown timer, rolling 24-hour cap, and emergency revoke</span>
-                    <svg viewBox="0 0 520 190" class="wg-svg" role="img" aria-label="Cooldown clock, 24h cap bar, and emergency revoke">
-                      <rect x="16" y="18" width="150" height="154" rx="8" class="wg-svg-node" />
-                      <circle cx="90" cy="80" r="30" class="wg-svg-track wg-svg-track--accent" />
-                      <line x1="90" y1="80" x2="90" y2="56" class="wg-svg-track wg-svg-track--accent wg-anim-clock" />
-                      <circle cx="90" cy="80" r="2.5" class="wg-svg-dot--accent" />
-                      <text x="90" y="136" class="wg-svg-title">Cooldown</text>
-                      <text x="90" y="154" class="wg-svg-sub">Blocks loops</text>
-
-                      <rect x="184" y="18" width="152" height="154" rx="8" class="wg-svg-node" />
-                      <rect x="206" y="72" width="108" height="12" rx="6" class="wg-svg-node" />
-                      <rect x="206" y="72" width="72" height="12" rx="6" class="wg-svg-dot--accent" />
-                      <text x="260" y="118" class="wg-svg-title">24h allowance</text>
-                      <text x="260" y="136" class="wg-svg-sub">Auto-resets daily</text>
-
-                      <rect x="354" y="18" width="150" height="154" rx="8" class="wg-svg-node wg-svg-node--danger" />
-                      <text x="429" y="84" class="wg-svg-title">Kill-switch</text>
-                      <text x="429" y="104" class="wg-svg-sub">emergencyRevoke</text>
-                      <text x="429" y="136" class="wg-svg-sub">1-tx instant halt</text>
-                    </svg>
-                  </div>
                 </article>
 
-                <!-- 6. HTTP 402 (x402) Handshake -->
+                <!-- 6. MCP & x402 Handshake -->
                 <article class="wg-doc-section" id="doc-sec-x402">
                   <div class="wg-doc-heading">
-                    <h2>HTTP 402 (x402) handshake</h2>
-                    <a href="#doc-sec-x402" class="wg-anchor-link" aria-label="Link to HTTP 402 handshake">#</a>
+                    <h2>Streamable HTTP MCP &amp; x402 v2 handshake</h2>
+                    <a href="#doc-sec-x402" class="wg-anchor-link" aria-label="Link to MCP and x402 handshake">#</a>
                   </div>
+                  <p class="wg-card__desc">
+                    Compatible AI agents connect to <code class="wg-inline-code">POST /api/mcp</code> via <code class="wg-inline-code">Authorization: Bearer wg_mcp_…</code> and invoke 6 built-in tools: <code class="wg-inline-code">wardgate_get_vault_status</code>, <code class="wg-inline-code">wardgate_check_counterparty_trust</code>, <code class="wg-inline-code">wardgate_fetch_x402</code>, <code class="wg-inline-code">wardgate_request_payment</code>, <code class="wg-inline-code">wardgate_check_payment_status</code>, and <code class="wg-inline-code">wardgate_list_payment_history</code>.
+                  </p>
                   <ol class="wg-doc-list">
-                    <li><strong>Challenge (402):</strong> Calling a protected endpoint without proof returns HTTP 402 and a <code class="wg-inline-code">PAYMENT-REQUIRED</code> header with chain, asset, amount, and merchant address.</li>
-                    <li><strong>On-chain payment:</strong> The scoped agent calls <code class="wg-inline-code">WardGateVault.executeAgentPayment</code> on QDay Aevum.</li>
-                    <li><strong>Receipt verification (200):</strong> The agent retries with <code class="wg-inline-code">PAYMENT-SIGNATURE</code>. The API verifies a confirmed <code class="wg-inline-code">PaymentExecuted</code> log before releasing data.</li>
+                    <li><strong>Challenge (402):</strong> Calling a paid endpoint returns HTTP 402 and a <code class="wg-inline-code">PAYMENT-REQUIRED</code> header with chain, asset, amount, and merchant address.</li>
+                    <li><strong>Relayed vault execution:</strong> WardGate preflights the call via zero-gas <code class="wg-inline-code">eth_call</code> and relays the EIP-712 signature to your personal <code class="wg-inline-code">WardGateVaultV2</code>.</li>
+                    <li><strong>Receipt verification (200):</strong> The server verifies a genuine factory-deployed vault's <code class="wg-inline-code">PaymentExecuted</code> log and locks the proof against replay before unlocking HTTP 200.</li>
                   </ol>
                 </article>
 
@@ -1334,48 +1768,53 @@
                         <tbody>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">SessionInactiveOrExpired</code></th>
-                            <td data-label="Contract">Vault</td>
+                            <td data-label="Contract">Vault V2</td>
                             <td data-label="Trigger">Session key is disabled, unconfigured, or past its expiry time.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">CooldownActive</code></th>
-                            <td data-label="Contract">Vault</td>
+                            <td data-label="Contract">Vault V2</td>
                             <td data-label="Trigger">A payment arrives before the cooldown window has elapsed.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">ExceedsPerTxCap</code></th>
-                            <td data-label="Contract">Vault</td>
+                            <td data-label="Contract">Vault V2</td>
                             <td data-label="Trigger">Payment amount exceeds the session's per-payment limit.</td>
                           </tr>
                           <tr>
-                            <th scope="row" data-label="Error"><code class="wg-inline-code">ExceedsDailyCap</code></th>
-                            <td data-label="Contract">Vault</td>
-                            <td data-label="Trigger">Payment exceeds the remaining rolling 24-hour allowance.</td>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">ExceedsDailyCap</code> / <code class="wg-inline-code">Weekly</code> / <code class="wg-inline-code">Monthly</code></th>
+                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Trigger">Payment exceeds remaining 24h, 7d, or 30d rolling allowance.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">RecipientDenylisted</code> / <code class="wg-inline-code">NotAllowlisted</code></th>
+                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Trigger">Recipient is on your vault denylist or allowlist-only mode is enabled.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">TaskAlreadyProcessed</code></th>
+                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Trigger">The single-use <code class="wg-inline-code">taskId</code> has already been consumed.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">IntentMismatch</code></th>
-                            <td data-label="Contract">Vault</td>
+                            <td data-label="Contract">Vault V2</td>
                             <td data-label="Trigger">Recipient or amount does not match a pre-approved, unused intent hash.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">InsufficientVaultBalance</code></th>
-                            <td data-label="Contract">Vault</td>
+                            <td data-label="Contract">Vault V2</td>
                             <td data-label="Trigger">Available unreserved liquidity is lower than the requested amount.</td>
                           </tr>
                           <tr>
-                            <th scope="row" data-label="Error"><code class="wg-inline-code">QuarantineAlreadyResolved</code></th>
-                            <td data-label="Contract">Vault</td>
-                            <td data-label="Trigger">Held payment was already approved or rejected.</td>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">NoVerifiedSettlement</code></th>
+                            <td data-label="Contract">Registry V2</td>
+                            <td data-label="Trigger">Feedback requires at least 0.05 tUSD8 settled to the counterparty from your vault.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">SelfFeedbackNotAllowed</code></th>
-                            <td data-label="Contract">Registry</td>
+                            <td data-label="Contract">Registry V2</td>
                             <td data-label="Trigger">An identity attempts to rate its own ERC-8004 record.</td>
-                          </tr>
-                          <tr>
-                            <th scope="row" data-label="Error"><code class="wg-inline-code">ScoreOutOfRange</code></th>
-                            <td data-label="Contract">Registry</td>
-                            <td data-label="Trigger">Provided trust score is greater than 100.</td>
                           </tr>
                         </tbody>
                       </table>
@@ -1389,7 +1828,7 @@
       </div>
     </div>
 
-    <!-- Mobile Fixed Bottom Tab Bar (< 720px, 56px + safe-area) -->
+    <!-- Mobile Fixed Bottom Tab Bar (< 720px, 6 items) -->
     <nav class="wg-bottom-nav" aria-label="Mobile navigation">
       <button type="button" class="wg-bottom-tab is-active" data-view="agent" aria-current="page">
         <span data-icon="flask"></span>
@@ -1399,9 +1838,13 @@
         <span data-icon="sliders"></span>
         <span>Vault</span>
       </button>
+      <button type="button" class="wg-bottom-tab" data-view="mcp">
+        <span data-icon="cpu"></span>
+        <span>Agents</span>
+      </button>
       <button type="button" class="wg-bottom-tab" data-view="quarantine">
         <span data-icon="shieldAlert"></span>
-        <span>Quarantine</span>
+        <span>Queue</span>
         <span class="wg-bottom-tab__badge is-zero" id="mobile-quarantine-count">0</span>
       </button>
       <button type="button" class="wg-bottom-tab" data-view="audit">
@@ -1415,10 +1858,10 @@
     </nav>
 
     <!-- Modal 1: Emergency Kill-Switch (Typed "REVOKE" Confirmation) -->
-    <dialog id="kill-switch-dialog" class="wg-modal" aria-labelledby="kill-switch-title">
+    <dialog id="kill-switch-dialog" class="wg-modal" closedby="closerequest" aria-labelledby="kill-switch-title">
       <div class="wg-modal__inner">
         <div class="wg-modal__head">
-          <h2 id="kill-switch-title">Revoke agent session</h2>
+          <h1 id="kill-switch-title">Revoke all active agent sessions</h1>
           <button type="button" class="wg-btn wg-btn--tertiary wg-btn--icon" data-close-modal="kill-switch-dialog" aria-label="Close modal">
             <span data-icon="x" data-size="18"></span>
           </button>
@@ -1427,7 +1870,7 @@
         <div class="wg-modal__body">
           <div id="kill-switch-callout-slot"></div>
           <p>
-            Active signer: <span id="dialog-session-chip-slot"></span>
+            Active vault: <span id="dialog-vault-chip-slot"></span>
           </p>
           <div class="wg-field">
             <label class="wg-label" for="input-revoke-confirm">Type REVOKE to confirm</label>
@@ -1436,27 +1879,29 @@
               class="wg-input wg-input--mono"
               type="text"
               autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
               spellcheck="false"
               placeholder="REVOKE"
             />
-            <span class="wg-helper">All autonomous agent payments will stop immediately until a new session is saved.</span>
+            <span class="wg-helper">Broadcasts emergencyRevokeAll() on your personal smart vault, halting every session key immediately.</span>
           </div>
         </div>
 
         <div class="wg-modal__footer">
-          <button type="button" class="wg-btn wg-btn--secondary" data-close-modal="kill-switch-dialog">Cancel</button>
+          <button type="button" class="wg-btn wg-btn--secondary" data-close-modal="kill-switch-dialog" autofocus>Cancel</button>
           <button type="button" id="btn-confirm-revoke" class="wg-btn wg-btn--destructive" disabled>
-            Revoke session
+            Revoke all sessions
           </button>
         </div>
       </div>
     </dialog>
 
     <!-- Modal 2: Quarantine Approve / Reject Confirmation -->
-    <dialog id="quarantine-confirm-dialog" class="wg-modal" aria-labelledby="q-confirm-title">
+    <dialog id="quarantine-confirm-dialog" class="wg-modal" closedby="any" aria-labelledby="q-confirm-title">
       <div class="wg-modal__inner">
         <div class="wg-modal__head">
-          <h2 id="q-confirm-title">Confirm payment decision</h2>
+          <h1 id="q-confirm-title">Confirm payment decision</h1>
           <button type="button" class="wg-btn wg-btn--tertiary wg-btn--icon" data-close-modal="quarantine-confirm-dialog" aria-label="Close modal">
             <span data-icon="x" data-size="18"></span>
           </button>
@@ -1468,18 +1913,64 @@
         </div>
 
         <div class="wg-modal__footer">
-          <button type="button" class="wg-btn wg-btn--secondary" data-close-modal="quarantine-confirm-dialog">Cancel</button>
+          <button type="button" class="wg-btn wg-btn--secondary" data-close-modal="quarantine-confirm-dialog" autofocus>Cancel</button>
           <button type="button" id="btn-q-confirm-action" class="wg-btn wg-btn--primary">Confirm</button>
         </div>
       </div>
     </dialog>
 
-    <!-- Modal 3: RainbowKit-style Desktop Wallet Connect (EIP-6963 · No WalletConnect) -->
-    <dialog id="wallet-connect-dialog" class="wg-modal wg-modal--wallet" tabindex="-1" aria-labelledby="wallet-modal-title">
+    <!-- Modal 3: One-Time MCP Agent Credentials -->
+    <dialog id="mcp-token-dialog" class="wg-modal wg-modal--wide" closedby="closerequest" aria-labelledby="mcp-dialog-title">
+      <div class="wg-modal__inner">
+        <div class="wg-modal__head">
+          <h1 id="mcp-dialog-title">Copy your one-time MCP agent config</h1>
+          <button type="button" class="wg-btn wg-btn--tertiary wg-btn--icon" data-close-modal="mcp-token-dialog" aria-label="Close MCP config dialog">
+            <span data-icon="x" data-size="18"></span>
+          </button>
+        </div>
+
+        <div class="wg-modal__body">
+          <p>
+            Save this token now—WardGate stores only its <code class="wg-inline-code">SHA-256</code> hash and cannot show the plaintext token again. Paste the JSON below into Cursor, Claude Desktop, Windsurf, or VS Code MCP settings.
+          </p>
+
+          <div class="wg-field">
+            <label class="wg-label" for="mcp-generated-token">Bearer token</label>
+            <div class="wg-input-action-row">
+              <input type="text" id="mcp-generated-token" class="wg-input wg-input--mono wg-flex-1" readonly />
+              <button type="button" id="btn-copy-mcp-token" class="wg-btn wg-btn--secondary">Copy token</button>
+            </div>
+          </div>
+
+          <div class="wg-field">
+            <span class="wg-label">mcpServers configuration JSON</span>
+            <div class="wg-code-box">
+              <button
+                type="button"
+                id="btn-copy-mcp-json"
+                class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy"
+                aria-label="Copy MCP JSON configuration"
+                title="Copy JSON"
+              >
+                <span data-icon="copy" data-size="16"></span>
+              </button>
+              <pre id="mcp-generated-json" class="wg-code-pre"></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="wg-modal__footer">
+          <button type="button" class="wg-btn wg-btn--primary" data-close-modal="mcp-token-dialog" autofocus>Done</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Modal 4: RainbowKit-style Desktop Wallet Connect (EIP-6963 · No WalletConnect) -->
+    <dialog id="wallet-connect-dialog" class="wg-modal wg-modal--wallet" closedby="any" tabindex="-1" aria-labelledby="wallet-modal-title">
       <div class="wg-wallet-modal">
         <div class="wg-wallet-modal__sidebar">
           <div class="wg-wallet-modal__head">
-            <h2 id="wallet-modal-title" class="wg-wallet-modal__title">Connect a wallet</h2>
+            <h1 id="wallet-modal-title" class="wg-wallet-modal__title">Connect a wallet</h1>
           </div>
           <div id="wallet-modal-sections" class="wg-wallet-modal__sections"></div>
         </div>

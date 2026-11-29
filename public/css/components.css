@@ -404,10 +404,50 @@ pre,
   gap: var(--space-4);
 }
 
+.wg-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
 @media (width < 720px) {
-  .wg-form-grid-2 {
+  .wg-form-grid-2,
+  .wg-form-grid-3 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.wg-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.wg-checkbox-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wg-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.wg-checkbox input[type="checkbox"] {
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 3px;
+  accent-color: var(--accent);
+  flex: none;
+  cursor: pointer;
 }
 
 .wg-field {
@@ -1122,8 +1162,19 @@ pre,
     transform var(--dur-modal) var(--ease-out);
 }
 
+.wg-modal:modal {
+  overscroll-behavior: contain;
+}
+
 .wg-modal::backdrop {
   background-color: var(--backdrop);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.wg-modal--wide {
+  inline-size: min(600px, calc(100dvw - 32px));
+  max-inline-size: 600px;
 }
 
 .wg-modal__inner {
