@@ -1747,6 +1747,16 @@
                     <li><strong>Relayed vault execution:</strong> WardGate preflights the call via zero-gas <code class="wg-inline-code">eth_call</code> and relays the EIP-712 signature to your personal <code class="wg-inline-code">WardGateVaultV2</code>.</li>
                     <li><strong>Receipt verification (200):</strong> The server verifies a genuine factory-deployed vault's <code class="wg-inline-code">PaymentExecuted</code> log and locks the proof against replay before unlocking HTTP 200.</li>
                   </ol>
+                  <div class="wg-code-box">
+                    <pre class="wg-code-pre">{
+  "mcpServers": {
+    "wardgate": {
+      "url": "https://&lt;your-domain&gt;/api/mcp",
+      "headers": { "Authorization": "Bearer wg_mcp_&lt;your_scoped_token&gt;" }
+    }
+  }
+}</pre>
+                  </div>
                 </article>
 
                 <!-- 7. Error Reference -->

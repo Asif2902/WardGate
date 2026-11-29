@@ -2929,6 +2929,11 @@ function populateDocsContent(cfg) {
       addr: cfg.vaultFactoryAddress,
     },
     {
+      name: "WardGateVaultV2 (Implementation)",
+      purpose: "On-chain production: singleton EIP-1167 smart vault logic contract",
+      addr: cfg.vaultV2ImplementationAddress,
+    },
+    {
       name: "ERC8004RegistryV2",
       purpose: "On-chain production: Sybil-hardened identity, attestations & verified feedback",
       addr: cfg.registryV2Address || cfg.registryAddress,

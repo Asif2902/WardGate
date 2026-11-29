@@ -1,0 +1,52 @@
+{
+  "version": "2.0.0",
+  "network": "QDay Aevum Testnet",
+  "chainId": 44005,
+  "rpcUrl": "https://rpc-test.qday.info",
+  "explorerUrl": "https://explorer-test.qday.info",
+  "deployedAt": "2026-11-29T14:32:26.741Z",
+  "deployer": "0x9AFe5CeF11fC10756faef213f7A30D9873B5d372",
+  "contracts": {
+    "tUSD8": {
+      "address": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "symbol": "tUSD8",
+      "decimals": 6,
+      "explorer": "https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483"
+    },
+    "Multicall3": {
+      "address": "0xcA11bde05977b3631167028862bE2a173976CA11",
+      "explorer": "https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11"
+    },
+    "ERC8004RegistryV2": {
+      "address": "0x1826f4165e8Bc2363aeaDfA022be927266b36b1c",
+      "txHash": "0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356",
+      "blockNumber": 4436832,
+      "explorer": "https://explorer-test.qday.info/address/0x1826f4165e8Bc2363aeaDfA022be927266b36b1c",
+      "txExplorer": "https://explorer-test.qday.info/tx/0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356"
+    },
+    "WardGateVaultV2Implementation": {
+      "address": "0x9e39A7e03a34B363debcd12F3472BD3e9eb82336",
+      "txHash": "0x157bb66c5387aee7cff2040c49fbc563ce5a575fe3d65734bd7613e150ee075a",
+      "blockNumber": 4436835,
+      "explorer": "https://explorer-test.qday.info/address/0x9e39A7e03a34B363debcd12F3472BD3e9eb82336",
+      "txExplorer": "https://explorer-test.qday.info/tx/0x157bb66c5387aee7cff2040c49fbc563ce5a575fe3d65734bd7613e150ee075a"
+    },
+    "WardGateVaultFactory": {
+      "address": "0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b",
+      "txHash": "0x59a095d879a98dd5abe42243b4f830f3121bcd6ec33f601340a540e112574c87",
+      "blockNumber": 4436838,
+      "explorer": "https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b",
+      "txExplorer": "https://explorer-test.qday.info/tx/0x59a095d879a98dd5abe42243b4f830f3121bcd6ec33f601340a540e112574c87"
+    }
+  },
+  "testbedMerchants": {
+    "trustedOracle": {
+      "address": "0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE",
+      "effectiveScore": 92
+    },
+    "untrustedEndpoint": {
+      "address": "0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf",
+      "effectiveScore": 35
+    }
+  }
+}

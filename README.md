@@ -14,7 +14,7 @@
 
 ## Overview
 
-**WardGate v2** is a multi-user, non-custodial smart vault firewall and **Model Context Protocol (MCP)** payment gateway built on the **QDay Aevum Testnet (`44005`)**. Any user can connect a Web3 wallet directly on the website—with zero self-hosting or CLI downloads—deploy their own isolated EIP-1167 smart vault (`~62k` gas), deposit and withdraw `tUSD8` (with 1-step EIP-2612 `Permit`), configure granular spending limits and payment modes, and connect compatible AI agents (Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP clients) without ever exposing their main wallet private key.
+**WardGate v2** is a multi-user, non-custodial smart vault firewall and **Model Context Protocol (MCP)** payment gateway deployed live on the **QDay Aevum Testnet (`44005`)**. Any user can connect a desktop Web3 wallet (EIP-6963 multi-wallet discovery) directly in the browser—with zero self-hosting or CLI downloads—deploy their own isolated EIP-1167 smart vault (`~62k` gas), deposit and withdraw `tUSD8` (with 1-step EIP-2612 `Permit`), configure granular rolling spending limits and payment modes, and pair compatible AI agents (Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP clients) without ever exposing their main wallet private key.
 
 ---
 
@@ -22,7 +22,7 @@
 
 ```mermaid
 flowchart LR
-    User["User Web3 Wallet (EOA / ERC-1271)"] -->|createVault / depositWithPermit / setPaymentMode / approveQuarantined| Factory["WardGateVaultFactory + Isolated WardGateVaultV2 Clone"]
+    User["User Web3 Wallet (EIP-6963 / ERC-1271)"] -->|createVault / depositWithPermit / setPaymentMode / approveQuarantined| Factory["WardGateVaultFactory + Isolated WardGateVaultV2 Clone"]
     MCP["AI Agent (Cursor / Claude / Custom MCP)"] -->|Bearer wg_mcp_... -> POST /api/mcp| Server["Vercel Stateless MCP + Turso HTTP"]
     Server -->|HKDF(mcpToken + SERVER_PEPPER) -> EIP-712 Signature| Factory
     Factory -->|evaluateTrust / recordVerifiedSettlement| RegV2["ERC8004RegistryV2 (Sybil-Hardened)"]
@@ -54,7 +54,7 @@ Remediates v1 reputation manipulation vectors:
 - **Transfer Laundering Reset:** Transferring an ERC-8004 Identity NFT automatically clears its attestation.
 
 ### 5. Split-Secret Remote MCP (`/api/mcp`) & `x402` Anti-Replay
-- **Streamable HTTP MCP (`2025-03-26`):** Exposes 6 tools at `POST /api/mcp`:
+- **Streamable HTTP MCP (`2025-03-26`):** Exposes 6 tools at `POST /api/mcp` plus OAuth Protected Resource discovery (`/.well-known/oauth-protected-resource`):
   1. `wardgate_get_vault_status`
   2. `wardgate_check_counterparty_trust`
   3. `wardgate_fetch_x402` (SSRF-guarded automatic HTTP 402 challenge/settlement/retry)
@@ -66,6 +66,21 @@ Remediates v1 reputation manipulation vectors:
 
 ---
 
+## Live Deployment — QDay Aevum Testnet (`44005`)
+
+| Component | Live Address | Deployment Tx / Block |
+|---|---|---|
+| **`WardGateVaultFactory` (V2 Multi-User)** | [`0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`](https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b) | [`0x59a095...574c87`](https://explorer-test.qday.info/tx/0x59a095d879a98dd5abe42243b4f830f3121bcd6ec33f601340a540e112574c87) (`#4436838`) |
+| **`WardGateVaultV2` Implementation** | [`0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`](https://explorer-test.qday.info/address/0x9e39A7e03a34B363debcd12F3472BD3e9eb82336) | [`0x157bb6...ee075a`](https://explorer-test.qday.info/tx/0x157bb66c5387aee7cff2040c49fbc563ce5a575fe3d65734bd7613e150ee075a) (`#4436835`) |
+| **`ERC8004RegistryV2` (Sybil-Hardened)** | [`0x1826f4165e8Bc2363aeaDfA022be927266b36b1c`](https://explorer-test.qday.info/address/0x1826f4165e8Bc2363aeaDfA022be927266b36b1c) | [`0x29f2e6...3a6356`](https://explorer-test.qday.info/tx/0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356) (`#4436832`) |
+| **`tUSD8` Stablecoin (6 Decimals + EIP-2612 Permit)** | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | Official Testnet Asset |
+| **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) | Canonical Batch Reader |
+| **Testbed Attested Oracle (`92/100`)** | [`0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`](https://explorer-test.qday.info/address/0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE) | Sandbox Reference (`/api/x402/trusted`) |
+| **Testbed Unattested Endpoint (`35/100`, cap `<= 65`)** | [`0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf`](https://explorer-test.qday.info/address/0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf) | Sandbox Reference (`/api/x402/untrusted`) |
+| **Legacy V1 `WardGateVault` / `ERC8004Registry`** | [`0x609A9D...2e31`](https://explorer-test.qday.info/address/0x609A9D897DB4c554a03d4304c8EF42b56ea32e31) · [`0xE3FdB0...5Ed7`](https://explorer-test.qday.info/address/0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7) | Preserved V1 Reference |
+
+---
+
 ## Production vs. Sandbox Transparency Matrix
 
 | Feature / Component | Classification | Notes & Production Readiness |
@@ -74,20 +89,30 @@ Remediates v1 reputation manipulation vectors:
 | **`ERC8004RegistryV2`** | **On-Chain Production** | Settlement-verified 1-owner-1-vote Bayesian scoring, unattested `<= 65` cap, and transfer attestation reset. |
 | **SIWE Auth, Split-Secret MCP & Turso Index** | **Backend Production** | Stateless EIP-4361 SIWE, `HKDF + AES-256-GCM` key wrapping, SSRF protection, and atomic `x402` proof anti-replay. |
 | **`/api/x402/trusted` & `/api/x402/untrusted`** | **Sandbox Testbed** | Real on-chain `x402` receipt verification, but serves synthetic reference oracle payloads for protocol testing (labeled **Sandbox Testbed** in UI). |
-| **Sandbox Prompt-Injection Simulator** | **Sandbox Testbed** | Controlled `100x` inflation & cooldown probes in `Sandbox & Docs` that halt at zero-gas `eth_call` preflight. |
+| **Agent Lab Prompt-Injection Simulator** | **Sandbox Testbed** | Controlled `100x` inflation, recipient hijack & cooldown probes in `Agent Lab` that halt at zero-gas `eth_call` preflight. |
 | **Mainnet Hardening Roadmap** | **Pre-Mainnet Checklist** | External third-party Solidity audit, KMS-backed `RELAYER_PRIVATE_KEY` auto-topup monitor, and multi-auditor multisig governance on `ERC8004RegistryV2`. |
 
 ---
 
-## Live QDay Aevum Testnet (`44005`) Reference Addresses
+## Connecting AI Agents via Browser & MCP
 
-| Component | Address |
-|---|---|
-| **`tUSD8` Stablecoin (6 Decimals + EIP-2612 Permit)** | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
-| **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) |
-| **Legacy V1 `WardGateVault`** | [`0x609A9D897DB4c554a03d4304c8EF42b56ea32e31`](https://explorer-test.qday.info/address/0x609A9D897DB4c554a03d4304c8EF42b56ea32e31) |
-| **Legacy V1 `ERC8004Registry`** | [`0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7`](https://explorer-test.qday.info/address/0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7) |
-| **V2 `WardGateVaultFactory` / `ERC8004RegistryV2`** | Deployed via `npm run deploy:v2` -> recorded in `deployments/aevum-v2-44005.json` |
+1. **Connect Wallet & Deploy Personal Vault:** Open WardGate in your browser, connect MetaMask / Rabby / OKX via the EIP-6963 modal, and click **Create smart vault** (`~62k` gas on QDay Aevum `44005`).
+2. **Fund Vault Liquidity:** Open **Vault & Policy**, enter an amount of `tUSD8`, and deposit in 1 step via EIP-2612 `Permit`.
+3. **Pair MCP Agent in Browser:** Open **AI Agents & MCP**, set your per-payment, auto-approve, daily, weekly, and monthly limits, and click **Authorize on-chain & generate MCP config**.
+4. **Copy One-Time MCP Config:** Paste the generated `mcpServers` JSON into `~/.cursor/mcp.json`, `claude_desktop_config.json`, Windsurf, or VS Code:
+   ```json
+   {
+     "mcpServers": {
+       "wardgate": {
+         "url": "https://<your-domain>.vercel.app/api/mcp",
+         "headers": {
+           "Authorization": "Bearer wg_mcp_<your_scoped_token>"
+         }
+       }
+     }
+   }
+   ```
+5. **Instant Revocation:** Revoke any `wg_mcp_...` token off-chain in `<50ms` from **AI Agents & MCP**, or revoke session keys on-chain via `emergencyRevoke` / `emergencyRevokeAll`.
 
 ---
 
@@ -109,8 +134,9 @@ WardGate/
 │   ├── ERC8004RegistryV2.sol     # Sybil-hardened identity & settlement-verified reputation
 │   ├── WardGateVault.sol         # Preserved v1 reference vault
 │   └── ERC8004Registry.sol       # Preserved v1 reference registry
+├── deployments/                  # Live QDay Aevum (44005) V1 & V2 deployment manifests
 ├── lib/                          # Chain, Turso/SQLite DB, SIWE, HKDF/GCM envelope, relayer, MCP, SSRF, x402
-├── public/                       # Multi-user Web3 console (zero build step, self-hosted ethers v6)
+├── public/                       # Multi-user Web3 console (light/dark/auto theme, EIP-6963 modal, self-hosted fonts & ethers v6)
 ├── scripts/                      # V1 & V2 deploy scripts, ABI exporter & live verification
 ├── server/dev-server.js          # Local Vercel-equivalent HTTP server (`npm run dev`)
 └── test/                         # 32 Hardhat contract tests + E2E MCP/SIWE/x402 protocol tests
@@ -118,58 +144,32 @@ WardGate/
 
 ---
 
-## Quick Start (Local Development & Verification)
+## Quick Start & Vercel + Turso Deployment
 
 ```bash
-# 1. Install dependencies (Node.js >= 22.13)
 npm install
-
-# 2. Configure environment variables
 cp .env.example .env
-
-# 3. Compile & run automated test suites
 npm run compile
-npm test               # 32 Hardhat Solidity tests (V1 + V2 multi-user isolation, windows, modes, Sybil defense)
-npm run test:protocol  # End-to-end SIWE, split-secret envelope, SSRF, x402 anti-replay & Streamable HTTP MCP tests
-
-# 4. Deploy V2 Multi-User Factory & Registry to QDay Aevum Testnet (44005)
-npm run deploy:v2
-
-# 5. Start local server
-npm run dev
-# Open http://127.0.0.1:3000
+npm test               # 32 Hardhat Solidity tests (V1 + V2 isolation, windows, modes, Sybil defense)
+npm run test:protocol  # End-to-end SIWE, split-secret envelope, SSRF, x402 anti-replay & MCP tests
+npm run dev            # Launch http://127.0.0.1:3000
 ```
 
----
-
-## Deploying to Vercel + Turso
-
-1. Create a free **Turso** database (`turso db create wardgate` and `turso db tokens create wardgate`) — or omit `TURSO_DATABASE_URL` during local development to use automatic local SQLite fallback.
-2. Deploy V2 contracts once on QDay Aevum (`npm run deploy:v2`) to populate `VAULT_FACTORY_ADDRESS`, `VAULT_V2_IMPLEMENTATION_ADDRESS`, and `REGISTRY_V2_ADDRESS`.
-3. Configure Vercel Environment Variables (**never** add `DEPLOYER_PRIVATE_KEY` to Vercel):
-   - `RPC_URL=https://rpc-test.qday.info`
-   - `CHAIN_ID=44005`
-   - `EXPLORER_URL=https://explorer-test.qday.info`
-   - `TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483`
-   - `MULTICALL3_ADDRESS=0xcA11bde05977b3631167028862bE2a173976CA11`
-   - `REGISTRY_V2_ADDRESS=<from deployments/aevum-v2-44005.json>`
-   - `VAULT_V2_IMPLEMENTATION_ADDRESS=<from deployments/aevum-v2-44005.json>`
-   - `VAULT_FACTORY_ADDRESS=<from deployments/aevum-v2-44005.json>`
-   - `RELAYER_PRIVATE_KEY=<dedicated gas-only wallet funded with tQDAY, holding 0 tUSD8>`
-   - `SERVER_PEPPER=<random 32-byte hex secret: openssl rand -hex 32>`
-   - `SESSION_COOKIE_SECRET=<random 32-byte hex secret: openssl rand -hex 32>`
-   - `TURSO_DATABASE_URL=libsql://<your-db>.turso.io`
-   - `TURSO_AUTH_TOKEN=<your-turso-token>`
-4. Connect any MCP client (`~/.cursor/mcp.json` or `claude_desktop_config.json`) using the 1-click snippet generated in the **AI Agents & MCP** tab:
-   ```json
-   {
-     "mcpServers": {
-       "wardgate": {
-         "url": "https://<your-domain>.vercel.app/api/mcp",
-         "headers": {
-           "Authorization": "Bearer wg_mcp_<your_scoped_token>"
-         }
-       }
-     }
-   }
-   ```
+### Vercel Environment Variables
+Configure the following in Vercel Project Settings (**never** upload `DEPLOYER_PRIVATE_KEY` to Vercel):
+- `RPC_URL=https://rpc-test.qday.info`
+- `CHAIN_ID=44005`
+- `EXPLORER_URL=https://explorer-test.qday.info`
+- `TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483`
+- `MULTICALL3_ADDRESS=0xcA11bde05977b3631167028862bE2a173976CA11`
+- `REGISTRY_V2_ADDRESS=0x1826f4165e8Bc2363aeaDfA022be927266b36b1c`
+- `VAULT_V2_IMPLEMENTATION_ADDRESS=0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`
+- `VAULT_FACTORY_ADDRESS=0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`
+- `TRUSTED_MERCHANT_ADDRESS=0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`
+- `UNTRUSTED_MERCHANT_ADDRESS=0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf`
+- `ATTACKER_ADDRESS=0x909e3A28EcbE7760108E1EeEB3E3598dff1cc13d`
+- `RELAYER_PRIVATE_KEY=<dedicated gas-only wallet funded with tQDAY, holding 0 tUSD8>`
+- `SERVER_PEPPER=<random 32-byte hex secret: openssl rand -hex 32>`
+- `SESSION_COOKIE_SECRET=<random 32-byte hex secret: openssl rand -hex 32>`
+- `TURSO_DATABASE_URL=libsql://<your-db>.turso.io`
+- `TURSO_AUTH_TOKEN=<your-turso-token>`
