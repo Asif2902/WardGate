@@ -153,7 +153,7 @@ export function createWalletController(config, onChange, onProvidersChange = nul
 
   const discoveredByRdns = new Map();
   const targetChainId = Number(config.chainId || 44005);
-  const targetChainHex = `0x${targetChainId.toString(16).toUpperCase()}`;
+  const targetChainHex = `0x${targetChainId.toString(16).toLowerCase()}`;
 
   function isManuallyDisconnected() {
     try {
@@ -318,6 +318,14 @@ export function createWalletController(config, onChange, onProvidersChange = nul
   }
 
   async function ensureQDayNetwork(eth) {
+    try {
+      const existingHex = await eth.request({ method: "eth_chainId" });
+      const existingId = typeof existingHex === "string" ? Number.parseInt(existingHex, 16) : Number(existingHex);
+      if (existingId === targetChainId) return;
+    } catch {
+      // Proceed to switch/add network
+    }
+
     try {
       await eth.request({
         method: "wallet_switchEthereumChain",

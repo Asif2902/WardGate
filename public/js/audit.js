@@ -271,14 +271,15 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
 
   function subscribeWsForVault(vaultAddr) {
     destroyWs();
-    if (!vaultAddr || !config.wsRpcUrl) return;
+    if (!vaultAddr || !config.wsRpcUrl || !/^wss?:\/\//i.test(config.wsRpcUrl)) return;
     try {
       const targetVault = vaultAddr;
       wsProvider = new ethers.WebSocketProvider(config.wsRpcUrl, Number(config.chainId || 44005));
       if (wsProvider.websocket) {
-        wsProvider.websocket.onerror = () => {};
+        wsProvider.websocket.onerror = () => destroyWs();
+        wsProvider.websocket.onclose = () => destroyWs();
       }
-      wsProvider.on("error", () => {});
+      wsProvider.on("error", () => destroyWs());
       wsProvider.on({ address: targetVault }, (log) => {
         if (!activeVault || activeVault.toLowerCase() !== targetVault.toLowerCase()) return;
         const entry = decodeRawLog(log);

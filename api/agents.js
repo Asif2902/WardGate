@@ -109,11 +109,19 @@ export default async function handler(req, res) {
       }
 
       // Verify on-chain ownership AND active session key on the user's WardGateVaultV2
+      // (with a brief retry to tolerate 1-block load-balancer lag right after tx confirmation)
       const vault = getVaultV2Contract(vaultAddress, provider);
-      const [onChainOwner, sessionStatus] = await Promise.all([
+      let [onChainOwner, sessionStatus] = await Promise.all([
         vault.owner(),
         vault.getSessionStatus(sessionKeyAddress),
       ]);
+      if (!sessionStatus.activeNow) {
+        await new Promise((r) => setTimeout(r, 1500));
+        [onChainOwner, sessionStatus] = await Promise.all([
+          vault.owner(),
+          vault.getSessionStatus(sessionKeyAddress),
+        ]);
+      }
 
       if (onChainOwner.toLowerCase() !== ownerAddress.toLowerCase()) {
         return res.status(403).json({

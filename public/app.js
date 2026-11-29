@@ -736,6 +736,14 @@ function getWriteContracts(signer, vaultAddr = state.activeVaultAddress) {
   return { factory, vault, registry, tusd8 };
 }
 
+async function waitTxConfirmed(tx) {
+  if (state.rpcProvider && tx?.hash) {
+    const rec = await state.rpcProvider.waitForTransaction(tx.hash, 1, 90000);
+    if (rec) return rec;
+  }
+  return tx.wait();
+}
+
 /* ==========================================================================
    Popovers & Wallet UI (RainbowKit-style EIP-6963 Desktop Modal)
    ========================================================================== */
@@ -3821,10 +3829,6 @@ function wireEvents() {
     const btn = $("btn-create-mcp-agent");
     setButtonLoading(btn, true);
     try {
-      const vaultAddr = requireActiveVaultAddress();
-      const signer = await requireSigner();
-      await ensureSiweAuthenticated();
-
       const agentName = $("input-mcp-name").value.trim() || "MCP Agent";
       const custodyMode = $("select-mcp-custody").value === "self_custody" ? "self_custody" : "envelope";
 
@@ -3841,11 +3845,29 @@ function wireEvents() {
       if (autoApproveMaxTx > maxPerTx) {
         throw new Error("Auto-approve ceiling must be less than or equal to Max per payment.");
       }
+      if (dailyCap > 0n && dailyCap < maxPerTx) {
+        throw new Error("Daily cap must be 0 (unlimited) or at least Max per payment.");
+      }
+      const minWeek = dailyCap > 0n ? dailyCap : maxPerTx;
+      if (weeklyCap > 0n && weeklyCap < minWeek) {
+        throw new Error("Weekly cap must be 0 (unlimited) or at least Daily cap.");
+      }
+      const minMonth = weeklyCap > 0n ? weeklyCap : minWeek;
+      if (monthlyCap > 0n && monthlyCap < minMonth) {
+        throw new Error("Monthly cap must be 0 (unlimited) or at least Weekly cap.");
+      }
+
+      const signer = await requireSigner();
+      await discoverUserVaults();
+
+      const neededSiwePrompt = !isSiweMatchingWallet();
+      await ensureSiweAuthenticated();
+      if (neededSiwePrompt) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
 
       const sessionWallet = ethers.Wallet.createRandom();
-      const { vault } = getWriteContracts(signer, vaultAddr);
-      showToast("info", `Authorize scoped session key ${shortHash(sessionWallet.address)} in your wallet…`);
-      const tx = await vault.configureSession({
+      const sessionCfg = {
         sessionKey: sessionWallet.address,
         expiresAt,
         cooldownSeconds,
@@ -3857,9 +3879,27 @@ function wireEvents() {
         monthlyCap,
         allowlistOnly: false,
         requirePreApprovedIntent: false,
-      });
-      showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
-      await tx.wait();
+      };
+
+      let vaultAddr = state.activeVaultAddress;
+      if (vaultAddr && ethers.isAddress(vaultAddr)) {
+        const { vault } = getWriteContracts(signer, vaultAddr);
+        showToast("info", `Authorize scoped session key ${shortHash(sessionWallet.address)} in your wallet…`);
+        const tx = await vault.configureSession(sessionCfg);
+        showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+        await waitTxConfirmed(tx);
+      } else {
+        const { factory } = getWriteContracts(signer, null);
+        if (!factory) {
+          throw new Error("WardGateVaultFactory is not configured on this network.");
+        }
+        showToast("info", "Deploying your personal smart vault & authorizing MCP session in 1 step…");
+        const tx = await factory.createVaultWithSession(state.paymentMode || 0, sessionCfg);
+        showToast("info", "Confirming new vault & session on QDay Aevum…", tx.hash);
+        await waitTxConfirmed(tx);
+        await discoverUserVaults();
+        vaultAddr = requireActiveVaultAddress();
+      }
 
       const createBody = {
         action: "create",
@@ -3872,10 +3912,18 @@ function wireEvents() {
         createBody.sessionPrivateKey = sessionWallet.privateKey;
       }
 
-      const res = await apiFetch("/api/agents", {
+      let res = await apiFetch("/api/agents", {
         method: "POST",
         body: createBody,
       });
+      if (res.status === 401) {
+        saveStoredSiwe(null, null);
+        await ensureSiweAuthenticated();
+        res = await apiFetch("/api/agents", {
+          method: "POST",
+          body: createBody,
+        });
+      }
       if (!res.ok || !res.json.ok) {
         throw new Error(res.json?.error || "Failed to register MCP agent token.");
       }
