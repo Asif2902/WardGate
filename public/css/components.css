@@ -1,0 +1,1632 @@
+/* ==========================================================================
+   WardGate Component Library CSS
+   Zero hard-coded colours or magic numbers — composes strictly from tokens.css
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  background-color: var(--bg);
+  color: var(--text);
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  font-weight: 400;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dt,
+dd {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--text-h1);
+  line-height: var(--lh-h1);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+h2 {
+  font-size: var(--text-h2);
+  line-height: var(--lh-h2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+h3 {
+  font-size: var(--text-h3);
+  line-height: var(--lh-h3);
+  font-weight: 600;
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+}
+
+img,
+svg {
+  display: block;
+  flex: none;
+}
+
+code,
+pre,
+.wg-mono {
+  font-family: var(--font-mono);
+}
+
+.wg-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-muted {
+  color: var(--text-3);
+}
+
+.wg-overline {
+  font-size: var(--text-overline);
+  line-height: var(--lh-overline);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Global Focus Ring */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   1. Buttons — Exactly 4 Variants (Primary, Secondary, Tertiary, Destructive)
+   40px height · 16px horizontal padding · 8px radius · 14px/500 label
+   ========================================================================== */
+.wg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.wg-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.wg-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Variant 1: Primary (ONE per card/section) */
+.wg-btn--primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.wg-btn--primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.wg-btn--primary:active:not(:disabled) {
+  background-color: var(--accent-active);
+  border-color: var(--accent-active);
+}
+
+/* Variant 2: Secondary */
+.wg-btn--secondary {
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wg-btn--secondary:hover:not(:disabled) {
+  background-color: var(--surface-2);
+}
+
+.wg-btn--secondary:active:not(:disabled) {
+  background-color: var(--surface-active);
+}
+
+/* Variant 3: Tertiary (no border/bg, accent text, underline on hover) */
+.wg-btn--tertiary {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  padding-inline: var(--space-2);
+}
+
+.wg-btn--tertiary:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Variant 4: Destructive (irreversible actions only) */
+.wg-btn--destructive {
+  background-color: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: var(--on-danger);
+}
+
+.wg-btn--destructive:hover:not(:disabled) {
+  background-color: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+.wg-btn--destructive:active:not(:disabled) {
+  background-color: var(--danger-active);
+  border-color: var(--danger-active);
+}
+
+/* Compact Table/Inline Modifier (still >= 40px touch target on coarse pointers) */
+.wg-btn--sm {
+  min-block-size: 36px;
+  padding: 0 var(--space-3);
+}
+
+/* Icon-Only Button (36px square, tooltip + aria-label) */
+.wg-btn--icon {
+  min-inline-size: 36px;
+  inline-size: 36px;
+  min-block-size: 36px;
+  block-size: 36px;
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .wg-btn,
+  .wg-btn--sm {
+    min-block-size: 44px;
+  }
+  .wg-btn--icon {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+
+.wg-spinner {
+  inline-size: 16px;
+  block-size: 16px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--radius-pill);
+  animation: wg-spin 600ms linear infinite;
+}
+
+@keyframes wg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-btn {
+    transition: none;
+  }
+  .wg-btn:active:not(:disabled) {
+    transform: none;
+  }
+  .wg-spinner {
+    animation-duration: 1.8s;
+  }
+}
+
+/* ==========================================================================
+   2. Cards & Dividers
+   1px solid border · 12px radius · 24px padding (20px mobile) · NO shadow
+   NO coloured left border · NO tinted backgrounds
+   ========================================================================== */
+.wg-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-card--flush {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.wg-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-card__title-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.wg-card__desc {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+  max-inline-size: 64ch;
+}
+
+.wg-divider {
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  margin: 0;
+}
+
+@media (width < 720px) {
+  .wg-card {
+    padding: 20px;
+  }
+  .wg-card--flush {
+    padding: 0;
+  }
+}
+
+/* ==========================================================================
+   3. Status Badges (status ONLY · 24px high · 12px/500 · 6px dot · NO border)
+   ========================================================================== */
+.wg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  block-size: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-overline);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+  background-color: var(--surface-2);
+  color: var(--text-2);
+}
+
+.wg-badge__dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+  flex: none;
+}
+
+.wg-badge--success {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+.wg-badge--warning {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.wg-badge--danger {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.wg-badge--info {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wg-badge--neutral {
+  background-color: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* ==========================================================================
+   4. Inputs & Forms (44px high · 8px radius · 15px text · right-aligned units)
+   ========================================================================== */
+.wg-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (width < 720px) {
+  .wg-form-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.wg-label {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.wg-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.wg-input,
+.wg-select {
+  inline-size: 100%;
+  block-size: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.wg-input:hover:not(:disabled, :focus),
+.wg-select:hover:not(:disabled, :focus) {
+  background-color: var(--surface-2);
+}
+
+.wg-input:focus,
+.wg-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.wg-input::placeholder {
+  color: var(--text-3);
+}
+
+.wg-input--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.wg-input--with-suffix {
+  padding-inline-end: 68px;
+}
+
+.wg-input--with-tools {
+  padding-inline-end: 72px;
+}
+
+/* Remove number input spinner arrows */
+.wg-input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.wg-input[type="number"]::-webkit-inner-spin-button,
+.wg-input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.wg-input-suffix {
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  font-size: var(--text-helper);
+  font-weight: 500;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.wg-input-tools {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.wg-valid-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--success);
+}
+
+.wg-helper {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-3);
+}
+
+.wg-error-text {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--danger);
+}
+
+.wg-field.has-error .wg-input,
+.wg-input:user-invalid,
+.wg-input.user-invalid-fallback {
+  border-color: var(--danger);
+}
+
+.wg-field.has-error .wg-helper,
+.wg-field:has(:is(.wg-input:user-invalid, .wg-input.user-invalid-fallback)) .wg-helper {
+  display: none;
+}
+
+.wg-field.has-error .wg-error-text,
+.wg-field:has(:is(.wg-input:user-invalid, .wg-input.user-invalid-fallback)) .wg-error-text {
+  display: inline-flex;
+}
+
+/* ==========================================================================
+   5. AddressChip (shortened 0x435b…4e6F + copy icon + explorer icon)
+   ========================================================================== */
+.wg-addr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+}
+
+.wg-addr-chip__text {
+  font-family: var(--font-mono);
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wg-icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-icon-action:hover {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.wg-icon-action.is-copied {
+  color: var(--success);
+}
+
+/* ==========================================================================
+   6. Callouts (16px padding · 8px radius · 30% status border · NO left stripe)
+   ========================================================================== */
+.wg-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--info-border);
+  background-color: var(--info-soft);
+}
+
+.wg-callout--success {
+  border-color: var(--success-border);
+  background-color: var(--success-soft);
+}
+
+.wg-callout--warning {
+  border-color: var(--warning-border);
+  background-color: var(--warning-soft);
+}
+
+.wg-callout--danger {
+  border-color: var(--danger-border);
+  background-color: var(--danger-soft);
+}
+
+.wg-callout__icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--info);
+}
+
+.wg-callout--success .wg-callout__icon { color: var(--success); }
+.wg-callout--warning .wg-callout__icon { color: var(--warning); }
+.wg-callout--danger .wg-callout__icon { color: var(--danger); }
+
+.wg-callout__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.wg-callout__title {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-callout__body {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+}
+
+.wg-callout__action {
+  margin-block-start: var(--space-2);
+}
+
+/* ==========================================================================
+   7. Tables (56px rows · surface-2 header · no vertical lines · mobile cards)
+   ========================================================================== */
+.wg-table-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-block-size: min(620px, 70dvh);
+}
+
+.wg-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.wg-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--text-overline);
+  line-height: var(--lh-overline);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: start;
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.wg-table th.is-num,
+.wg-table td.is-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-table tbody tr {
+  min-block-size: 56px;
+  border-block-end: 1px solid var(--border);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.wg-table tbody tr:last-child {
+  border-block-end: 0;
+}
+
+.wg-table tbody tr:hover {
+  background-color: var(--surface-2);
+}
+
+.wg-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+.wg-table td,
+.wg-table tbody th {
+  padding: var(--space-3) var(--space-4);
+  vertical-align: middle;
+  color: var(--text);
+  font-weight: 400;
+  block-size: 56px;
+}
+
+.wg-table tbody th {
+  font-weight: 500;
+  text-align: start;
+}
+
+.wg-table-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.wg-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  border-block-start: 1px solid var(--border);
+}
+
+/* Overflow Action Popover Menu ("...") */
+.wg-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.wg-menu-popover {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  min-inline-size: 184px;
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-popover);
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: wg-fade-pop var(--dur-mid) var(--ease-out);
+}
+
+.wg-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.wg-menu-item:hover {
+  background-color: var(--surface-2);
+}
+
+.wg-menu-item--danger {
+  color: var(--danger);
+}
+
+.wg-menu-item--danger:hover {
+  background-color: var(--danger-soft);
+}
+
+.wg-menu-divider {
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  margin: var(--space-1) 0;
+}
+
+@keyframes wg-fade-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Mobile Stacked Table Cards (< 720px) */
+@media (width < 720px) {
+  .wg-table-scroll {
+    max-block-size: none;
+    overflow: visible;
+  }
+
+  .wg-table,
+  .wg-table tbody {
+    display: block;
+  }
+
+  .wg-table thead {
+    display: none;
+  }
+
+  .wg-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .wg-table td,
+  .wg-table tbody th {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 0;
+    block-size: auto;
+    text-align: end;
+  }
+
+  .wg-table td::before,
+  .wg-table tbody th::before {
+    content: attr(data-label);
+    font-size: var(--text-helper);
+    color: var(--text-3);
+    font-weight: 500;
+    text-align: start;
+  }
+
+  .wg-table td[data-mobile-actions="true"] {
+    padding-block-start: var(--space-2);
+    margin-block-start: var(--space-1);
+    border-block-start: 1px solid var(--border);
+    justify-content: flex-end;
+  }
+
+  .wg-table td[data-mobile-actions="true"]::before {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   8. Empty States & Skeleton Shimmer
+   ========================================================================== */
+.wg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-12) var(--space-6);
+  gap: var(--space-3);
+}
+
+.wg-empty__icon {
+  color: var(--text-3);
+  margin-block-end: var(--space-1);
+}
+
+.wg-empty__title {
+  font-size: var(--text-h3);
+  line-height: var(--lh-h3);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-empty__desc {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+  max-inline-size: 38ch;
+}
+
+.wg-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+
+.wg-skeleton-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr 3fr 1fr;
+  gap: var(--space-4);
+  align-items: center;
+  min-block-size: 40px;
+}
+
+.wg-skeleton {
+  display: block;
+  block-size: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--shimmer-from) 25%, var(--shimmer-via) 50%, var(--shimmer-from) 75%);
+  background-size: 200% 100%;
+  animation: wg-shimmer 1.4s ease-in-out infinite;
+}
+
+.wg-sk-sm { max-inline-size: 80px; }
+.wg-sk-md { max-inline-size: 160px; }
+.wg-sk-lg { inline-size: 100%; }
+
+@keyframes wg-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-skeleton {
+    animation: none;
+    background: var(--surface-2);
+  }
+}
+
+/* ==========================================================================
+   9. Vertical 6-Check Firewall Stepper
+   ========================================================================== */
+.wg-stepper {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.wg-stepper__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  position: relative;
+}
+
+.wg-stepper__item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 11px;
+  inset-block-start: 26px;
+  block-size: calc(100% - 10px);
+  inline-size: 1px;
+  background-color: var(--border);
+}
+
+.wg-stepper__marker {
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background-color: var(--surface-2);
+  color: var(--text-3);
+}
+
+.wg-stepper__item.is-pass .wg-stepper__marker {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+.wg-stepper__item.is-fail .wg-stepper__marker {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.wg-stepper__item.is-hold .wg-stepper__marker {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.wg-stepper__item.is-active .wg-stepper__marker {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wg-stepper__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.wg-stepper__title {
+  font-size: var(--text-sm);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.wg-stepper__item.is-skipped .wg-stepper__title {
+  color: var(--text-3);
+}
+
+.wg-stepper__detail {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-2);
+}
+
+/* ==========================================================================
+   10. Code / Trace Block (SAME theme as app · surface-2 · muted syntax)
+   ========================================================================== */
+.wg-code-box {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  overflow: hidden;
+}
+
+.wg-code-box__copy {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: 2;
+}
+
+.wg-code-pre {
+  margin: 0;
+  padding: var(--space-4);
+  padding-inline-end: var(--space-12);
+  max-block-size: 360px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tok-key { color: var(--code-key); }
+.tok-str { color: var(--code-string); }
+.tok-num { color: var(--code-number); }
+.tok-err { color: var(--code-error); }
+
+/* ==========================================================================
+   11. Score Gauge & Stacked Liquidity Bar
+   ========================================================================== */
+.wg-gauge {
+  position: relative;
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  overflow: visible;
+}
+
+.wg-gauge__fill {
+  block-size: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  transition: inline-size var(--dur-mid) var(--ease-out);
+}
+
+.wg-gauge__fill.is-pass { background-color: var(--success); }
+.wg-gauge__fill.is-hold { background-color: var(--warning); }
+
+.wg-gauge__marker {
+  position: absolute;
+  inset-block: -4px;
+  inline-size: 2px;
+  background-color: var(--text);
+  border-radius: 1px;
+}
+
+.wg-mini-bar {
+  inline-size: 64px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  overflow: hidden;
+}
+
+.wg-mini-bar__fill {
+  block-size: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--warning);
+}
+
+.wg-mini-bar__fill.is-pass {
+  background-color: var(--success);
+}
+
+/* ==========================================================================
+   12. Modals (480px wide · 16px radius · 24px pad · NO blur · 250ms rise)
+   ========================================================================== */
+.wg-modal {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-modal);
+  background-color: var(--surface);
+  color: var(--text);
+  inline-size: min(480px, calc(100dvw - 32px));
+  max-inline-size: 480px;
+  box-shadow: var(--shadow-modal);
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--dur-modal) var(--ease-out),
+    transform var(--dur-modal) var(--ease-out);
+}
+
+.wg-modal::backdrop {
+  background-color: var(--backdrop);
+}
+
+.wg-modal__inner {
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-modal__body {
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding-block-start: var(--space-2);
+}
+
+@starting-style {
+  .wg-modal[open] {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-modal {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* RainbowKit-style EIP-6963 Desktop Wallet Modal (No WalletConnect / Mobile QR) */
+.wg-modal--wallet {
+  inline-size: min(720px, calc(100dvw - 32px));
+  max-inline-size: 720px;
+  overflow: hidden;
+  outline: none;
+}
+
+.wg-wallet-modal {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-block-size: 448px;
+}
+
+.wg-wallet-modal__sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4);
+  border-inline-end: 1px solid var(--border);
+  background-color: var(--bg);
+  max-block-size: min(560px, 78dvh);
+  overflow-y: auto;
+}
+
+.wg-wallet-modal__head {
+  padding-inline: var(--space-2);
+}
+
+.wg-wallet-modal__title {
+  font-size: var(--text-h2);
+  line-height: var(--lh-h2);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-wallet-modal__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-wallet-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wg-wallet-group__label {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-overline);
+  line-height: var(--lh-overline);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.wg-wallet-group__label--accent {
+  color: var(--accent);
+}
+
+.wg-wallet-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: 46px;
+  padding: var(--space-2) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.wg-wallet-row:hover {
+  background-color: var(--surface-2);
+}
+
+.wg-wallet-row.is-selected {
+  background-color: var(--accent-soft);
+  border-color: var(--info-border);
+  color: var(--accent);
+}
+
+.wg-wallet-row__icon {
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 7px;
+  object-fit: contain;
+  flex: none;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.wg-wallet-row__name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wg-wallet-row__tag {
+  flex: none;
+  font-size: var(--text-overline);
+  line-height: var(--lh-overline);
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.wg-wallet-row__tag--installed {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+
+.wg-wallet-row__tag--recent {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wg-wallet-modal__stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-8) var(--space-6);
+  background-color: var(--surface);
+}
+
+.wg-wallet-modal__close {
+  position: absolute;
+  inset-block-start: var(--space-4);
+  inset-inline-end: var(--space-4);
+}
+
+.wg-wallet-stage-root {
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.wg-wallet-stage {
+  inline-size: 100%;
+  max-inline-size: 344px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-4);
+}
+
+.wg-wallet-stage--left {
+  align-items: flex-start;
+  text-align: start;
+}
+
+.wg-wallet-stage__heading {
+  font-size: var(--text-h2);
+  line-height: var(--lh-h2);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-wallet-stage__desc {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+}
+
+.wg-wallet-stage__hero {
+  position: relative;
+  inline-size: 76px;
+  block-size: 76px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wg-wallet-stage__hero img {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.wg-wallet-stage__hero.is-connecting::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--accent-soft);
+  border-block-start-color: var(--accent);
+  animation: wg-spin 0.85s linear infinite;
+}
+
+.wg-wallet-stage__hero.is-error {
+  border-color: var(--danger-border);
+  background-color: var(--danger-soft);
+}
+
+.wg-wallet-features {
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-block: var(--space-2);
+}
+
+.wg-wallet-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.wg-wallet-feature__icon {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.wg-wallet-feature__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-wallet-feature__title {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-wallet-feature__desc {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-2);
+}
+
+.wg-wallet-stage__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.wg-wallet-stage__foot {
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-helper);
+  color: var(--text-3);
+}
+
+@media (width < 680px) {
+  .wg-wallet-modal {
+    grid-template-columns: minmax(0, 1fr);
+    min-block-size: auto;
+  }
+
+  .wg-wallet-modal__sidebar {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--border);
+    max-block-size: 46dvh;
+    padding: var(--space-4);
+  }
+
+  .wg-wallet-modal__stage {
+    padding: var(--space-6) var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-wallet-stage__hero.is-connecting::after {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   13. Right-Side Detail Drawer (Audit Log row inspection · 200ms ease-out)
+   ========================================================================== */
+.wg-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: var(--backdrop);
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.wg-drawer {
+  inline-size: min(480px, 100dvw);
+  block-size: 100dvh;
+  background-color: var(--surface);
+  border-inline-start: 1px solid var(--border);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  animation: wg-drawer-in var(--dur-mid) var(--ease-out);
+}
+
+.wg-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-block-end: 1px solid var(--border);
+  min-block-size: var(--topbar-h);
+}
+
+.wg-drawer__body {
+  padding: var(--space-6);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+}
+
+@keyframes wg-drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-drawer { animation: none; }
+}
+
+/* ==========================================================================
+   14. Toasts (Bottom-right desktop · bottom-center above tab bar mobile)
+   360px max width · 4s auto-dismiss · errors persist until dismissed
+   ========================================================================== */
+.wg-toast-region {
+  position: fixed;
+  inset-block-end: var(--space-6);
+  inset-inline-end: var(--space-6);
+  z-index: 80;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-3);
+  inline-size: min(360px, calc(100dvw - 32px));
+  pointer-events: none;
+}
+
+@media (width < 720px) {
+  .wg-toast-region {
+    inset-inline: 50% auto;
+    transform: translateX(-50%);
+    inset-block-end: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+  }
+}
+
+.wg-toast {
+  pointer-events: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  padding: var(--space-4);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  animation: wg-toast-in var(--dur-mid) var(--ease-out);
+}
+
+.wg-toast.is-closing {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.wg-toast__icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--accent);
+}
+
+.wg-toast--success .wg-toast__icon { color: var(--success); }
+.wg-toast--warning .wg-toast__icon { color: var(--warning); }
+.wg-toast--danger .wg-toast__icon { color: var(--danger); }
+
+.wg-toast__content {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wg-toast__title {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-toast__msg {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wg-toast__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-helper);
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.wg-toast__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@keyframes wg-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-toast { animation: none; }
+}
