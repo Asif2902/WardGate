@@ -10,17 +10,42 @@ import {
 import { createAuditController } from "./js/audit.js";
 import { decodeError } from "./js/errors.js";
 import { createWalletController } from "./js/wallet.js";
+import { createIcon, hydrateDeclarativeIcons } from "./js/icons.js";
+import {
+  createAddressChip,
+  createBadge,
+  createButton,
+  createCallout,
+  createEmptyState,
+  createFirewallStepper,
+  createTableSkeleton,
+  formatRelativeAge,
+  renderScoreGauge,
+  renderSyntaxJson,
+  setButtonLoading,
+  shortHash,
+} from "./js/components.js";
 
 const $ = (id) => document.getElementById(id);
 const SIWE_STORAGE_KEY = "wardgate_siwe_session_v2";
+const THEME_STORAGE_KEY = "wardgate_theme_v2";
+
+const VIEW_META = {
+  agent: { title: "Agent Lab", showSummary: true, showVaultStrip: true },
+  policy: { title: "Vault & Policy", showSummary: true, showVaultStrip: true },
+  mcp: { title: "AI Agents & MCP", showSummary: false, showVaultStrip: true },
+  quarantine: { title: "Pending Approvals", showSummary: false, showVaultStrip: false },
+  audit: { title: "Audit Log", showSummary: false, showVaultStrip: false },
+  docs: { title: "Documentation", showSummary: false, showVaultStrip: false },
+};
 
 const HOLD_REASON_LABELS = {
-  0: "Low Trust Score",
-  1: "Manual Approval Mode",
-  2: "Above Auto-Approve Ceiling",
-  LOW_TRUST_SCORE: "Low Trust Score",
-  MANUAL_MODE: "Manual Approval Mode",
-  ABOVE_AUTO_CEILING: "Above Auto-Approve Ceiling",
+  0: "Low trust score",
+  1: "Manual approval mode",
+  2: "Above auto-approve ceiling",
+  LOW_TRUST_SCORE: "Low trust score",
+  MANUAL_MODE: "Manual approval mode",
+  ABOVE_AUTO_CEILING: "Above auto-approve ceiling",
 };
 
 const state = {
@@ -41,30 +66,40 @@ const state = {
   pairedAgents: [],
   offchainPayments: [],
   offchainByQId: new Map(),
+  activeView: "agent",
+  activePolicyTab: "liquidity",
   activeAuditFilter: "all",
+  auditSearchQuery: "",
+  auditVisibleLimit: 20,
+  quarantineLoadedOnce: false,
   lastApprovedQuarantine: null,
   inspectedRepState: {
     address: null,
     allowlisted: false,
     denylisted: false,
   },
+  policyMinScore: 70,
   cooldownLeft: 0,
   cooldownRule: 10,
+  pendingQuarantineAction: null,
+  drawerTriggerEl: null,
+  lastTracePayload: null,
+  lastMcpJsonText: "",
+  walletModalSelectedId: null,
+  walletConnectPromise: null,
 };
 
-function shortAddr(addr) {
-  if (!addr || addr.length < 12) return String(addr || "—");
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+function fmtUsdSummary(units) {
+  const num = Number(ethers.formatUnits(BigInt(units), 6));
+  return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tUSD8`;
 }
 
-function fmtUsd(units) {
-  return `${Number(ethers.formatUnits(BigInt(units), 6)).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 6,
-  })} tUSD8`;
+function fmtUsdDetail(units) {
+  const num = Number(ethers.formatUnits(BigInt(units), 6));
+  return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} tUSD8`;
 }
 
-function fmtShortUsd(units) {
+function fmtShortNum(units) {
   return Number(ethers.formatUnits(BigInt(units), 6)).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -83,364 +118,242 @@ async function copyText(value, label = "Value") {
   if (!value || value === "—") return;
   try {
     await navigator.clipboard.writeText(value);
-    showBanner("success", `${label} copied to clipboard.`);
+    showToast("info", `${label} copied to clipboard.`);
   } catch {
-    showBanner("warning", `Could not access clipboard automatically for ${label}.`);
+    showToast("warning", `Could not access clipboard for ${label}.`);
   }
 }
 
-// ============================================================================
-// Persistent 5s Top-Layer Toast Manager (per modern-web-guidance)
-// ============================================================================
-
-const TOAST_DURATION_MS = 5000;
-const MAX_VISIBLE_TOASTS = 4;
-const activeToasts = [];
-const queuedModalToasts = [];
-let toastSeq = 0;
-let supportsDisplayTransition;
-
-function canTransitionDisplay() {
-  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
-  if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
-    return false;
-  }
-  const probe = document.createElement("div");
-  probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
-  document.body.appendChild(probe);
-  getComputedStyle(probe).display;
-  probe.style.display = "none";
-  supportsDisplayTransition = getComputedStyle(probe).display === "block";
-  probe.remove();
-  return supportsDisplayTransition;
+/* ==========================================================================
+   Theme Management (Auto/Device default + persisted Auto / Light / Dark)
+   ========================================================================== */
+function readSavedTheme() {
+  try {
+    const ls = localStorage.getItem(THEME_STORAGE_KEY);
+    if (ls === "system" || ls === "light" || ls === "dark") return ls;
+  } catch {}
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)wardgate_theme_v2=(system|light|dark)(?:;|$)/);
+    if (match) return match[1];
+  } catch {}
+  return "system";
 }
 
-function createToastIconSvg(tone) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", "13");
-  svg.setAttribute("height", "13");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2.4");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
+function writeSavedTheme(pref) {
+  const normalized = pref === "light" || pref === "dark" ? pref : "system";
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+  } catch {}
+  try {
+    document.cookie = `${THEME_STORAGE_KEY}=${normalized}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {}
+}
 
-  const path = document.createElementNS(ns, "path");
-  if (tone === "success") {
-    path.setAttribute("d", "M20 6 9 17l-5-5");
-  } else if (tone === "warning") {
-    path.setAttribute(
-      "d",
-      "M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
-    );
-  } else if (tone === "danger") {
-    path.setAttribute("d", "M12 8v4m0 4h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z");
+function getThemePreference() {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") return attr;
+  return "system";
+}
+
+function getEffectiveTheme() {
+  const pref = getThemePreference();
+  if (pref === "light" || pref === "dark") return pref;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function syncThemeUi() {
+  const pref = getThemePreference();
+  const effective = getEffectiveTheme();
+  const iconName = pref === "system" ? "monitor" : pref === "dark" ? "moon" : "sun";
+  const labelText = pref === "system" ? `Theme: Auto (${effective})` : pref === "dark" ? "Theme: Dark" : "Theme: Light";
+
+  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    const active = btn.dataset.themeChoice === pref;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+
+  const sidebarLabel = $("theme-toggle-label");
+  if (sidebarLabel) sidebarLabel.textContent = labelText;
+
+  ["btn-theme-toggle", "btn-mobile-theme"].forEach((id) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.title = labelText;
+    const oldSvg = btn.querySelector("svg");
+    if (oldSvg) oldSvg.replaceWith(createIcon(iconName, id === "btn-mobile-theme" ? 18 : 20));
+  });
+
+  const ddLabel = $("dropdown-theme-label");
+  if (ddLabel) ddLabel.textContent = labelText;
+}
+
+function applyThemePreference(pref, { persist = true } = {}) {
+  const normalized = pref === "light" || pref === "dark" ? pref : "system";
+  if (normalized === "light" || normalized === "dark") {
+    document.documentElement.setAttribute("data-theme", normalized);
   } else {
-    path.setAttribute("d", "M12 16v-4m0-4h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z");
+    document.documentElement.removeAttribute("data-theme");
   }
-  svg.appendChild(path);
-  return svg;
+  if (persist) writeSavedTheme(normalized);
+  syncThemeUi();
 }
 
-function createExternalArrowSvg() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", "11");
-  svg.setAttribute("height", "11");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2.2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-
-  const p1 = document.createElementNS(ns, "path");
-  p1.setAttribute("d", "M7 17 17 7");
-  const p2 = document.createElementNS(ns, "path");
-  p2.setAttribute("d", "M7 7h10v10");
-  svg.append(p1, p2);
-  return svg;
+function cycleTheme() {
+  const order = ["system", "light", "dark"];
+  const idx = order.indexOf(getThemePreference());
+  applyThemePreference(order[(idx + 1) % order.length]);
 }
 
-function layoutToasts() {
-  const topbar = document.querySelector(".topbar");
-  const viewportHeight = window.innerHeight || 800;
-  let baseTop = 14;
-  if (topbar && viewportHeight > 320) {
-    const rect = topbar.getBoundingClientRect();
-    if (rect.bottom > 0 && rect.bottom < viewportHeight * 0.45) {
-      baseTop = Math.round(rect.bottom + 12);
+function initTheme() {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("theme")) {
+      url.searchParams.delete("theme");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
     }
-  }
+  } catch {}
 
-  let offset = baseTop;
-  for (const item of activeToasts) {
-    if (!item.el.isConnected) continue;
-    item.el.style.setProperty("--toast-top", `${offset}px`);
-    offset += (item.el.offsetHeight || 76) + 10;
-  }
+  applyThemePreference(readSavedTheme(), { persist: false });
+
+  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", syncThemeUi);
+  window.addEventListener("storage", (e) => {
+    if (e.key === THEME_STORAGE_KEY) {
+      applyThemePreference(readSavedTheme(), { persist: false });
+    }
+  });
 }
 
-window.addEventListener("resize", () => requestAnimationFrame(layoutToasts), { passive: true });
+/* ==========================================================================
+   Toast Notifications (Bottom-right desktop · bottom-center mobile)
+   Auto-dismiss 4s · Hover/focus pauses · Errors persist until dismissed
+   ========================================================================== */
+const TOAST_AUTO_MS = 4000;
+const activeToasts = [];
 
-function announceToastToScreenReader(badgeLabel, message, hasAction) {
-  const spoken = hasAction
-    ? `${badgeLabel}: ${message} Actions available.`
-    : `${badgeLabel}: ${message}`;
-  if (typeof document.body?.ariaNotify === "function") {
-    document.body.ariaNotify(spoken);
-    return;
-  }
-  const srContext = $("toast-sr-context");
-  const liveFallback = $("toast-live-fallback");
-  if (srContext) srContext.hidden = false;
-  if (liveFallback) {
-    liveFallback.textContent = "";
-    setTimeout(() => {
-      liveFallback.textContent = spoken;
-    }, 30);
-  }
-}
-
-async function dismissToast(record, { manual = false, alreadyHidden = false } = {}) {
+function dismissToast(record) {
   if (!record || record.closing) return;
   record.closing = true;
   clearTimeout(record.timerId);
-
-  const hadFocus = record.el.contains(document.activeElement);
   const idx = activeToasts.indexOf(record);
   if (idx !== -1) activeToasts.splice(idx, 1);
-  layoutToasts();
-
-  if (manual && hadFocus) {
-    const nextToast = activeToasts[Math.min(idx, activeToasts.length - 1)];
-    const nextClose = nextToast?.el?.querySelector(".toast-close");
-    if (nextClose) {
-      nextClose.focus({ preventScroll: true });
-    } else if (record.triggerEl?.isConnected && typeof record.triggerEl.focus === "function") {
-      record.triggerEl.focus({ preventScroll: true });
-    }
-  }
-
-  const hasNativePopover = Object.hasOwn(HTMLElement.prototype, "popover");
-  if (hasNativePopover && canTransitionDisplay()) {
-    if (!alreadyHidden && record.el.matches(":popover-open")) {
-      try {
-        record.el.hidePopover();
-      } catch {
-        // Ignore if already closed
-      }
-    }
-  } else {
-    record.el.setAttribute("data-closing", "");
-  }
-
-  const animations = record.el.getAnimations?.() || [];
-  if (animations.length > 0) {
-    await Promise.race([
-      Promise.allSettled(animations.map((a) => a.finished)),
-      new Promise((resolve) => setTimeout(resolve, 450)),
-    ]);
-  }
-
-  if (hasNativePopover && !alreadyHidden) {
-    try {
-      if (record.el.matches(":popover-open")) record.el.hidePopover();
-    } catch {
-      // Ignore if already hidden
-    }
-  }
-  record.el.remove();
+  record.el.classList.add("is-closing");
+  setTimeout(() => record.el.remove(), 160);
 }
 
-function showBanner(kind, message, txHash = null) {
+function showToast(kind, message, txHash = null, titleOverride = null) {
   const region = $("toast-region");
   if (!region) return;
 
-  const openModal = document.querySelector("dialog:modal");
-  if (openModal) {
-    queuedModalToasts.splice(0, queuedModalToasts.length, { kind, message, txHash });
-    if (!openModal.dataset.toastFlushBound) {
-      openModal.dataset.toastFlushBound = "1";
-      openModal.addEventListener(
-        "close",
-        () => {
-          delete openModal.dataset.toastFlushBound;
-          const pending = queuedModalToasts.splice(0);
-          for (const item of pending) {
-            showBanner(item.kind, item.message, item.txHash);
-          }
-        },
-        { once: true }
-      );
-    }
-    return;
-  }
-
-  while (activeToasts.length >= MAX_VISIBLE_TOASTS) {
+  while (activeToasts.length >= 3) {
     dismissToast(activeToasts[0]);
   }
 
   const tone = kind === "error" ? "danger" : kind === "success" || kind === "warning" ? kind : "info";
-  const badgeLabel =
-    kind === "success" ? "Confirmed" : kind === "warning" ? "Warning" : kind === "error" ? "Blocked / Error" : "Live";
+  const title =
+    titleOverride ||
+    (tone === "success" ? "Confirmed" : tone === "warning" ? "Attention" : tone === "danger" ? "Action blocked" : "Update");
+  const iconName =
+    tone === "success" ? "checkCircle" : tone === "warning" ? "alertTriangle" : tone === "danger" ? "xCircle" : "info";
 
-  const toastId = `wardgate-toast-${++toastSeq}`;
   const toastEl = document.createElement("div");
-  toastEl.id = toastId;
-  toastEl.className = `toast-card is-${tone}`;
-  toastEl.setAttribute("popover", "manual");
+  toastEl.className = `wg-toast wg-toast--${tone}`;
+  toastEl.setAttribute("role", tone === "danger" ? "alert" : "status");
 
-  const head = document.createElement("div");
-  head.className = "toast-head";
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "wg-toast__icon";
+  iconWrap.appendChild(createIcon(iconName, 20));
 
-  const badgeWrap = document.createElement("div");
-  badgeWrap.className = "toast-badge-wrap";
+  const content = document.createElement("div");
+  content.className = "wg-toast__content";
 
-  const iconSpan = document.createElement("span");
-  iconSpan.className = "toast-icon";
-  iconSpan.appendChild(createToastIconSvg(tone));
+  const titleEl = document.createElement("div");
+  titleEl.className = "wg-toast__title";
+  titleEl.textContent = title;
 
-  const badge = document.createElement("span");
-  badge.className = `pill pill-${tone}`;
-  badge.textContent = badgeLabel;
-  badgeWrap.append(iconSpan, badge);
+  const msgEl = document.createElement("div");
+  msgEl.className = "wg-toast__msg";
+  msgEl.textContent = message;
 
-  const controls = document.createElement("div");
-  controls.className = "toast-controls";
+  content.append(titleEl, msgEl);
 
-  const hasExplorerAction = Boolean(txHash && state.config?.explorerUrl);
-  if (hasExplorerAction) {
+  if (txHash && state.config?.explorerUrl) {
     const link = document.createElement("a");
     link.href = explorerTx(txHash);
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.className = "mono-link toast-action-link";
+    link.className = "wg-toast__link";
     const span = document.createElement("span");
-    span.textContent = "Explorer";
-    link.append(span, createExternalArrowSvg());
-    controls.appendChild(link);
+    span.textContent = "View transaction";
+    link.append(span, createIcon("externalLink", 14));
+    content.appendChild(link);
   }
-
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "btn-icon toast-close";
-  closeBtn.setAttribute("popovertarget", toastId);
-  closeBtn.setAttribute("popovertargetaction", "hide");
-  closeBtn.setAttribute("aria-label", "Dismiss notification");
-  closeBtn.textContent = "×";
-  controls.appendChild(closeBtn);
-
-  head.append(badgeWrap, controls);
-
-  const msgEl = document.createElement("p");
-  msgEl.className = "toast-message";
-  msgEl.textContent = message;
-
-  const progress = document.createElement("div");
-  progress.className = "toast-progress";
-  progress.setAttribute("aria-hidden", "true");
-  const progressBar = document.createElement("div");
-  progressBar.className = "toast-progress-bar";
-  progress.appendChild(progressBar);
-
-  toastEl.append(head, msgEl, progress);
-  region.appendChild(toastEl);
 
   const record = {
     el: toastEl,
-    triggerEl: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-    remainingMs: TOAST_DURATION_MS,
+    remainingMs: TOAST_AUTO_MS,
     startedAt: performance.now(),
     timerId: null,
     paused: false,
     closing: false,
   };
 
+  const closeBtn = createButton({
+    variant: "tertiary",
+    icon: "x",
+    ariaLabel: "Dismiss notification",
+    onClick: () => dismissToast(record),
+  });
+  closeBtn.classList.add("wg-btn--icon");
+
+  toastEl.append(iconWrap, content, closeBtn);
+  region.appendChild(toastEl);
   activeToasts.push(record);
-  layoutToasts();
 
-  const hasNativePopover = Object.hasOwn(HTMLElement.prototype, "popover");
-  if (hasNativePopover && typeof toastEl.showPopover === "function") {
-    toastEl.showPopover();
-  } else {
-    toastEl.classList.add("is-fallback-open");
+  if (tone !== "danger") {
+    const schedule = () => {
+      clearTimeout(record.timerId);
+      record.startedAt = performance.now();
+      record.timerId = setTimeout(() => {
+        if (toastEl.matches(":hover") || toastEl.contains(document.activeElement)) return;
+        dismissToast(record);
+      }, Math.max(300, record.remainingMs));
+    };
+    const pause = () => {
+      if (record.paused || record.closing) return;
+      record.paused = true;
+      record.remainingMs = Math.max(400, record.remainingMs - (performance.now() - record.startedAt));
+      clearTimeout(record.timerId);
+    };
+    const resume = () => {
+      if (!record.paused || record.closing) return;
+      record.paused = false;
+      schedule();
+    };
+    toastEl.addEventListener("pointerenter", pause);
+    toastEl.addEventListener("pointerleave", resume);
+    toastEl.addEventListener("focusin", pause);
+    toastEl.addEventListener("focusout", (e) => {
+      if (!toastEl.contains(e.relatedTarget)) resume();
+    });
+    schedule();
   }
-
-  requestAnimationFrame(layoutToasts);
-  announceToastToScreenReader(badgeLabel, message, hasExplorerAction);
-
-  const scheduleAutoDismiss = () => {
-    clearTimeout(record.timerId);
-    record.startedAt = performance.now();
-    record.timerId = setTimeout(() => {
-      if (toastEl.contains(document.activeElement) || toastEl.matches(":hover")) {
-        pauseTimer();
-        return;
-      }
-      dismissToast(record, { manual: false });
-    }, Math.max(300, record.remainingMs));
-  };
-
-  const pauseTimer = () => {
-    if (record.paused || record.closing) return;
-    record.paused = true;
-    const elapsed = performance.now() - record.startedAt;
-    record.remainingMs = Math.max(400, record.remainingMs - elapsed);
-    clearTimeout(record.timerId);
-    toastEl.setAttribute("data-paused", "true");
-  };
-
-  const resumeTimer = () => {
-    if (!record.paused || record.closing) return;
-    if (toastEl.contains(document.activeElement) || toastEl.matches(":hover")) return;
-    record.paused = false;
-    toastEl.removeAttribute("data-paused");
-    scheduleAutoDismiss();
-  };
-
-  toastEl.addEventListener("pointerenter", pauseTimer);
-  toastEl.addEventListener("pointerleave", resumeTimer);
-  toastEl.addEventListener("focusin", pauseTimer);
-  toastEl.addEventListener("focusout", (e) => {
-    if (!toastEl.contains(e.relatedTarget)) {
-      setTimeout(resumeTimer, 0);
-    }
-  });
-
-  closeBtn.addEventListener("click", (e) => {
-    if (!hasNativePopover || !canTransitionDisplay()) {
-      e.preventDefault();
-      dismissToast(record, { manual: true });
-    }
-  });
-
-  toastEl.addEventListener("toggle", (e) => {
-    if (e.newState === "closed" && !record.closing) {
-      dismissToast(record, { manual: true, alreadyHidden: true });
-    }
-  });
-
-  scheduleAutoDismiss();
 }
 
-// ============================================================================
-// Form Accessibility & :user-invalid ARIA Sync
-// ============================================================================
-
+/* ==========================================================================
+   Form Validation & :user-invalid ARIA Sync (validate-input-after-interaction)
+   ========================================================================== */
 function initFormValidationSync() {
   const announcer = $("a11y-announcer");
+  const supportsNative = CSS.supports?.("selector(:user-invalid)") ?? false;
+  const dirtyState = new WeakMap();
   const flagged = new WeakSet();
   const announced = new WeakSet();
   let timer;
   let lastField;
 
   const linkError = (el, shown) => {
-    const errorId = el.dataset.error;
+    const errorId = el.dataset?.error;
     if (!errorId) return;
     const ids = (el.getAttribute("aria-describedby") || "")
       .split(/\s+/)
@@ -452,7 +365,6 @@ function initFormValidationSync() {
 
   const syncAria = (el, shouldAnnounce = false) => {
     if (!el?.matches?.("input, select, textarea")) return;
-    const supportsNative = CSS.supports("selector(:user-invalid)");
     const invalid = supportsNative
       ? el.matches(":user-invalid")
       : el.classList.contains("user-invalid-fallback");
@@ -461,16 +373,16 @@ function initFormValidationSync() {
       el.setAttribute("aria-invalid", "true");
       linkError(el, true);
       flagged.add(el);
-      if (shouldAnnounce && !announced.has(el)) {
+      if (shouldAnnounce && !announced.has(el) && el.dataset?.error) {
         announced.add(el);
         const errNode = document.getElementById(el.dataset.error);
-        if (errNode) {
+        if (errNode && announcer) {
           clearTimeout(timer);
           announcer.textContent = "";
           lastField = el;
           timer = setTimeout(() => {
             announcer.textContent = errNode.textContent.trim();
-          }, 400);
+          }, 450);
         }
       }
     } else if (flagged.has(el) || el.getAttribute("aria-invalid") !== "true") {
@@ -478,7 +390,7 @@ function initFormValidationSync() {
       linkError(el, false);
       flagged.delete(el);
       announced.delete(el);
-      if (lastField === el) {
+      if (lastField === el && announcer) {
         clearTimeout(timer);
         announcer.textContent = "";
       }
@@ -486,30 +398,131 @@ function initFormValidationSync() {
   };
 
   document.querySelectorAll("input, select, textarea").forEach((el) => {
-    el.setAttribute("aria-invalid", "false");
+    if (!el.hasAttribute("aria-invalid")) el.setAttribute("aria-invalid", "false");
   });
 
-  document.addEventListener("blur", (e) => syncAria(e.target, true), true);
+  const updateFallback = (el) => {
+    if (supportsNative || !el?.checkValidity) return;
+    const ok = el.validity.valid;
+    el.classList.toggle("user-invalid-fallback", !ok);
+  };
+
+  document.addEventListener(
+    "blur",
+    (e) => {
+      const el = e.target;
+      if (!supportsNative && el?.matches?.("input, select, textarea")) {
+        const st = dirtyState.get(el) || { interacted: false, blurred: false };
+        st.blurred = true;
+        dirtyState.set(el, st);
+        if (st.interacted) updateFallback(el);
+      }
+      syncAria(el, true);
+    },
+    true
+  );
+
   document.addEventListener("input", (e) => {
-    if (e.target?.hasAttribute?.("aria-invalid")) syncAria(e.target);
+    const el = e.target;
+    if (!supportsNative && el?.matches?.("input, select, textarea")) {
+      const st = dirtyState.get(el) || { interacted: false, blurred: false };
+      st.interacted = true;
+      dirtyState.set(el, st);
+      if (st.blurred) updateFallback(el);
+    }
+    if (el?.hasAttribute?.("aria-invalid")) syncAria(el);
   });
+
+  document.addEventListener(
+    "change",
+    (e) => {
+      const el = e.target;
+      if (!supportsNative && el?.matches?.("input, select, textarea")) {
+        const st = dirtyState.get(el) || { interacted: false, blurred: false };
+        st.interacted = true;
+        dirtyState.set(el, st);
+        if (st.blurred) updateFallback(el);
+      }
+      syncAria(el, true);
+    },
+    true
+  );
+
   document.addEventListener(
     "invalid",
     (e) => {
-      if (!CSS.supports("selector(:user-invalid)")) {
-        e.target.classList.add("user-invalid-fallback");
+      const el = e.target;
+      if (!supportsNative && el?.classList) {
+        dirtyState.set(el, { interacted: true, blurred: true });
+        el.classList.add("user-invalid-fallback");
       }
-      announced.add(e.target);
-      syncAria(e.target);
+      announced.add(el);
+      syncAria(el);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "reset",
+    (e) => {
+      const form = e.target;
+      setTimeout(() => {
+        for (const el of form.elements || []) {
+          dirtyState.delete(el);
+          el.classList?.remove("user-invalid-fallback");
+          syncAria(el);
+        }
+      });
     },
     true
   );
 }
 
-// ============================================================================
-// SIWE Session Persistence & Authenticated API Fetch
-// ============================================================================
+function validateFormWithFocus(form) {
+  if (form.checkValidity()) return true;
+  const firstInvalid = form.querySelector(":invalid");
+  if (firstInvalid) {
+    firstInvalid.focus();
+  }
+  return false;
+}
 
+/* ==========================================================================
+   Native Modal Dialog Helpers (per modern-web-guidance dialog guide)
+   ========================================================================== */
+function openAccessibleModal(dialogEl) {
+  if (!dialogEl) return;
+  if (!dialogEl.open) dialogEl.showModal();
+  if (dialogEl.id === "wallet-connect-dialog") {
+    dialogEl.focus();
+  }
+}
+
+function closeAccessibleModal(dialogEl) {
+  if (!dialogEl) return;
+  if (dialogEl.open) dialogEl.close();
+}
+
+function initDialogLightDismissFallback() {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
+}
+
+/* ==========================================================================
+   SIWE Session Persistence & Authenticated API Fetch
+   ========================================================================== */
 function loadStoredSiwe() {
   try {
     const raw = sessionStorage.getItem(SIWE_STORAGE_KEY);
@@ -520,9 +533,7 @@ function loadStoredSiwe() {
       state.siweAddress = parsed.address;
       state.siweAuthenticated = true;
     }
-  } catch {
-    // Ignore storage read issues
-  }
+  } catch {}
 }
 
 function saveStoredSiwe(token, address) {
@@ -535,33 +546,28 @@ function saveStoredSiwe(token, address) {
     } else {
       sessionStorage.removeItem(SIWE_STORAGE_KEY);
     }
-  } catch {
-    // Ignore storage write issues
-  }
+  } catch {}
   updateSiweUi();
 }
 
-function updateSiweUi() {
-  const pill = $("siwe-status-pill");
-  const btn = $("btn-siwe-signin");
-  if (!pill || !btn) return;
-
+function isSiweMatchingWallet() {
   const account = state.walletState?.account;
-  const activeMatch =
+  return Boolean(
     state.siweAuthenticated &&
-    account &&
-    state.siweAddress &&
-    account.toLowerCase() === state.siweAddress.toLowerCase();
+      account &&
+      state.siweAddress &&
+      account.toLowerCase() === state.siweAddress.toLowerCase()
+  );
+}
 
-  if (activeMatch) {
-    pill.textContent = "Signed In";
-    pill.className = "pill pill-success";
-    btn.textContent = "Sign Out";
-  } else {
-    pill.textContent = "Not Signed In";
-    pill.className = "pill pill-subtle";
-    btn.textContent = "Sign In (Gasless)";
-  }
+function updateSiweUi() {
+  const slot = $("siwe-status-slot");
+  const btn = $("btn-siwe-signin");
+  if (!slot || !btn) return;
+
+  const activeMatch = isSiweMatchingWallet();
+  slot.replaceChildren(createBadge(activeMatch ? "Signed in" : "Not signed in", activeMatch ? "success" : "neutral"));
+  btn.textContent = activeMatch ? "Sign out" : "Sign in (gasless)";
 }
 
 async function apiFetch(url, options = {}) {
@@ -588,21 +594,14 @@ async function apiFetch(url, options = {}) {
 async function ensureSiweAuthenticated() {
   const signer = await requireSigner();
   const ws = state.wallet.getState();
-  if (
-    state.siweAuthenticated &&
-    state.siweAddress &&
-    ws.account &&
-    state.siweAddress.toLowerCase() === ws.account.toLowerCase()
-  ) {
-    return true;
-  }
+  if (isSiweMatchingWallet()) return true;
 
   const nonceRes = await apiFetch(`/api/auth?action=nonce&address=${encodeURIComponent(ws.account)}`);
   if (!nonceRes.ok || !nonceRes.json.message) {
     throw new Error(nonceRes.json?.error || "Failed to generate SIWE challenge.");
   }
 
-  showBanner("info", "Sign the gasless EIP-4361 message in your wallet to authenticate MCP sync.");
+  showToast("info", "Sign the gasless EIP-4361 message in your wallet to enable MCP cloud sync.");
   const signature = await signer.signMessage(nonceRes.json.message);
 
   const verifyRes = await apiFetch("/api/auth", {
@@ -631,10 +630,47 @@ async function logoutSiwe() {
   renderMcpAgentsTable();
 }
 
-// ============================================================================
-// Smart Contract Helpers (Factory, Vault V2, Registry V2, tUSD8, Multicall3)
-// ============================================================================
+/* ==========================================================================
+   Navigation & Sub-Tabs
+   ========================================================================== */
+function switchView(viewName) {
+  if (!VIEW_META[viewName]) return;
+  state.activeView = viewName;
 
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    const active = btn.dataset.view === viewName;
+    btn.classList.toggle("is-active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+
+  document.querySelectorAll(".wg-view").forEach((section) => {
+    section.hidden = section.id !== `view-${viewName}`;
+  });
+
+  $("topbar-title").textContent = VIEW_META[viewName].title;
+  $("lab-lead").hidden = viewName !== "agent";
+  $("vault-context-strip").hidden = !VIEW_META[viewName].showVaultStrip;
+  $("vault-summary-card").hidden = !VIEW_META[viewName].showSummary;
+  closeAllPopovers();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function switchPolicyTab(tabName) {
+  state.activePolicyTab = tabName;
+  document.querySelectorAll("[data-policy-tab]").forEach((btn) => {
+    const active = btn.dataset.policyTab === tabName;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  document.querySelectorAll(".wg-policy-panel").forEach((panel) => {
+    panel.hidden = panel.id !== `policy-tab-${tabName}`;
+  });
+}
+
+/* ==========================================================================
+   Smart Contract Helpers (Factory, Vault V2, Registry V2, tUSD8, Multicall3)
+   ========================================================================== */
 function isV2RegistryAvailable() {
   return Boolean(state.config?.registryV2Address && ethers.isAddress(state.config.registryV2Address));
 }
@@ -663,7 +699,7 @@ function getReadContracts(vaultOverride = state.activeVaultAddress) {
 
 async function requireSigner() {
   if (!state.walletState?.connected) {
-    await state.wallet.connect();
+    await openWalletConnectModal({ awaitConnection: true });
   }
   const ws = state.wallet.getState();
   if (!ws.isCorrectNetwork) {
@@ -671,14 +707,14 @@ async function requireSigner() {
   }
   const updated = state.wallet.getState();
   if (!updated.signer) {
-    throw new Error("Connect an injected wallet on QDay Aevum Testnet (Chain ID 44005).");
+    throw new Error("Connect a desktop Web3 wallet on QDay Aevum Testnet (Chain 44005).");
   }
   return updated.signer;
 }
 
 function requireActiveVaultAddress() {
   if (!state.activeVaultAddress || !ethers.isAddress(state.activeVaultAddress)) {
-    throw new Error("Create or select your personal WardGate Smart Vault first.");
+    throw new Error("Create or select your personal WardGate smart vault first.");
   }
   return state.activeVaultAddress;
 }
@@ -700,106 +736,519 @@ function getWriteContracts(signer, vaultAddr = state.activeVaultAddress) {
   return { factory, vault, registry, tusd8 };
 }
 
-// ============================================================================
-// Wallet UI & Multi-User Vault Discovery / Onboarding
-// ============================================================================
+/* ==========================================================================
+   Popovers & Wallet UI (RainbowKit-style EIP-6963 Desktop Modal)
+   ========================================================================== */
+function closeMenuPopovers() {
+  document.querySelectorAll(".wg-menu-popover").forEach((p) => (p.hidden = true));
+  document.querySelectorAll('[aria-haspopup="menu"]').forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+}
 
-function addressAvatarGradient(address) {
-  if (!address || address.length < 14) {
-    return "linear-gradient(135deg, #38bdf8, #22c55e)";
+function positionFloatingPopover(anchorEl, popoverEl) {
+  popoverEl.hidden = false;
+  const anchor = anchorEl.getBoundingClientRect();
+  const popWidth = popoverEl.offsetWidth || 184;
+  const popHeight = popoverEl.offsetHeight || 48;
+  const margin = 12;
+  const gap = 6;
+  const mobileNavSafe = window.innerWidth <= 720 ? 72 : margin;
+
+  let left = anchor.right - popWidth;
+  left = Math.max(margin, Math.min(window.innerWidth - popWidth - margin, left));
+
+  let top = anchor.bottom + gap;
+  if (top + popHeight > window.innerHeight - mobileNavSafe) {
+    top = Math.max(margin, anchor.top - popHeight - gap);
   }
-  const h1 = Number.parseInt(address.slice(2, 8), 16) % 360;
-  const h2 = (h1 + 65 + (Number.parseInt(address.slice(8, 14), 16) % 110)) % 360;
-  return `linear-gradient(135deg, hsl(${h1} 82% 56%), hsl(${h2} 78% 44%))`;
+
+  popoverEl.style.left = `${Math.round(left)}px`;
+  popoverEl.style.top = `${Math.round(top)}px`;
+}
+
+function closeAllPopovers() {
+  const netPop = $("net-popover");
+  if (netPop) netPop.hidden = true;
+  $("btn-net-status")?.setAttribute("aria-expanded", "false");
+  const walletDd = $("wallet-dropdown");
+  if (walletDd) walletDd.hidden = true;
+  $("btn-wallet-chip")?.setAttribute("aria-expanded", "false");
+  closeMenuPopovers();
 }
 
 function updateWalletUi(ws) {
   state.walletState = ws;
   const connectBtn = $("btn-connect");
   const connectLabel = $("btn-connect-label");
-  const connectedBox = $("wallet-connected-box");
-  const addrText = $("wallet-address-text");
-  const chainDot = $("wallet-chain-dot");
+  const connectedWrap = $("wallet-connected-wrap");
   const switchBtn = $("btn-switch-net");
-  const avatar = $("wallet-avatar");
-  const modalAvatar = $("modal-wallet-avatar");
+  const chipIcon = $("wallet-chip-icon");
 
   if (!ws.connected) {
     connectBtn.hidden = false;
-    connectLabel.textContent = ws.hasInjectedWallet ? "Connect Wallet" : "Install Wallet";
-    connectedBox.hidden = true;
-    switchBtn.hidden = true;
-    $("wallet-capsule-balance").textContent = "— tUSD8";
-    $("kpi-owner-role").textContent = "Disconnected";
+    connectLabel.textContent = "Connect wallet";
+    connectedWrap.hidden = true;
+    if (chipIcon) chipIcon.hidden = true;
+    $("sum-wallet-bal").textContent = "Not connected";
+    $("sum-wallet-bal").classList.add("is-muted");
+    $("sum-wallet-sub").textContent = "Read-only mode";
     updateSiweUi();
     return;
   }
 
   connectBtn.hidden = true;
-  connectedBox.hidden = false;
-  addrText.textContent = shortAddr(ws.account);
-  const grad = addressAvatarGradient(ws.account);
-  avatar.style.background = grad;
-  modalAvatar.style.background = grad;
-
-  chainDot.classList.toggle("is-wrong-chain", !ws.isCorrectNetwork);
+  connectedWrap.hidden = false;
+  if (chipIcon) {
+    if (ws.walletIcon) {
+      chipIcon.src = ws.walletIcon;
+      chipIcon.alt = ws.walletName || "Wallet";
+      chipIcon.hidden = false;
+    } else {
+      chipIcon.hidden = true;
+    }
+  }
+  $("wallet-address-text").textContent = shortHash(ws.account);
+  $("wallet-chain-dot").classList.toggle("is-warning", !ws.isCorrectNetwork);
   switchBtn.hidden = Boolean(ws.isCorrectNetwork);
 
-  const isOwner = Boolean(
-    state.vaultOwner && ws.account.toLowerCase() === state.vaultOwner.toLowerCase()
-  );
-  const roleLabel = state.activeVaultAddress
-    ? isOwner
-      ? "Vault Owner"
-      : "Non-Owner"
-    : "No Vault Yet";
-  $("kpi-owner-role").textContent = roleLabel;
+  const isOwner = Boolean(state.vaultOwner && ws.account.toLowerCase() === state.vaultOwner.toLowerCase());
+  const walletSuffix = ws.walletName ? ` · ${ws.walletName}` : "";
+  const roleLabel = !ws.isCorrectNetwork
+    ? `Wrong network (Chain ${ws.chainId})${walletSuffix}`
+    : state.activeVaultAddress
+      ? isOwner
+        ? `Vault owner${walletSuffix}`
+        : `Connected (non-owner)${walletSuffix}`
+      : `No vault yet${walletSuffix}`;
+  $("wallet-dropdown-role").textContent = roleLabel;
 
-  $("modal-wallet-short").textContent = shortAddr(ws.account);
-  $("modal-wallet-full").textContent = ws.account;
-  $("modal-wallet-role").textContent = ws.isCorrectNetwork
-    ? roleLabel
-    : `Chain ${ws.chainId} (Switch to 44005)`;
-  $("modal-wallet-role").className = `pill ${ws.isCorrectNetwork ? "pill-live" : "pill-warning"}`;
-  if (state.config?.explorerUrl) {
-    $("modal-wallet-explorer").href = explorerAddress(ws.account);
-  }
+  $("wallet-dropdown-chip-slot").replaceChildren(
+    createAddressChip(ws.account, {
+      explorerUrl: state.config?.explorerUrl ? explorerAddress(ws.account) : null,
+      label: "wallet address",
+      onCopy: () => showToast("info", "Wallet address copied to clipboard."),
+    })
+  );
   updateSiweUi();
+}
+
+function renderWalletStage(mode, walletEntry = null, errorMessage = "") {
+  const root = $("wallet-modal-stage");
+  if (!root) return;
+
+  if (mode === "connecting" && walletEntry) {
+    const wrap = document.createElement("div");
+    wrap.className = "wg-wallet-stage";
+
+    const hero = document.createElement("div");
+    hero.className = "wg-wallet-stage__hero is-connecting";
+    const img = document.createElement("img");
+    img.src = walletEntry.icon;
+    img.alt = walletEntry.name;
+    hero.appendChild(img);
+
+    const h = document.createElement("h3");
+    h.className = "wg-wallet-stage__heading";
+    h.textContent = `Opening ${walletEntry.name}…`;
+
+    const p = document.createElement("p");
+    p.className = "wg-wallet-stage__desc";
+    p.textContent = "Confirm the connection request in your browser extension to switch to QDay Aevum (Chain 44005).";
+
+    const actions = document.createElement("div");
+    actions.className = "wg-wallet-stage__actions";
+    actions.appendChild(
+      createButton({
+        label: "Back",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => {
+          state.walletModalSelectedId = null;
+          renderWalletModalList();
+          renderWalletStage("intro");
+        },
+      })
+    );
+
+    wrap.append(hero, h, p, actions);
+    root.replaceChildren(wrap);
+    return;
+  }
+
+  if (mode === "error" && walletEntry) {
+    const wrap = document.createElement("div");
+    wrap.className = "wg-wallet-stage";
+
+    const hero = document.createElement("div");
+    hero.className = "wg-wallet-stage__hero is-error";
+    const img = document.createElement("img");
+    img.src = walletEntry.icon;
+    img.alt = walletEntry.name;
+    hero.appendChild(img);
+
+    const h = document.createElement("h3");
+    h.className = "wg-wallet-stage__heading";
+    h.textContent = `Could not connect ${walletEntry.name}`;
+
+    const p = document.createElement("p");
+    p.className = "wg-wallet-stage__desc";
+    p.textContent = errorMessage || "Connection was cancelled or rejected in the wallet extension.";
+
+    const actions = document.createElement("div");
+    actions.className = "wg-wallet-stage__actions";
+    actions.append(
+      createButton({
+        label: "Try again",
+        variant: "primary",
+        size: "sm",
+        onClick: () => connectWalletFromModal(walletEntry),
+      }),
+      createButton({
+        label: "Choose another",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => {
+          state.walletModalSelectedId = null;
+          renderWalletModalList();
+          renderWalletStage("intro");
+        },
+      })
+    );
+
+    wrap.append(hero, h, p, actions);
+    root.replaceChildren(wrap);
+    return;
+  }
+
+  if (mode === "install" && walletEntry) {
+    const wrap = document.createElement("div");
+    wrap.className = "wg-wallet-stage";
+
+    const hero = document.createElement("div");
+    hero.className = "wg-wallet-stage__hero";
+    const img = document.createElement("img");
+    img.src = walletEntry.icon;
+    img.alt = walletEntry.name;
+    hero.appendChild(img);
+
+    const h = document.createElement("h3");
+    h.className = "wg-wallet-stage__heading";
+    h.textContent = `Get ${walletEntry.name}`;
+
+    const p = document.createElement("p");
+    p.className = "wg-wallet-stage__desc";
+    p.textContent = `Install the official ${walletEntry.name} desktop browser extension, then refresh this page to connect to QDay Aevum.`;
+
+    const actions = document.createElement("div");
+    actions.className = "wg-wallet-stage__actions";
+
+    const installLink = document.createElement("a");
+    installLink.className = "wg-btn wg-btn--primary wg-btn--sm";
+    installLink.href = walletEntry.installUrl;
+    installLink.target = "_blank";
+    installLink.rel = "noopener noreferrer";
+    installLink.append(document.createTextNode(`Install ${walletEntry.name}`), createIcon("arrowUpRight", 15));
+
+    const refreshBtn = createButton({
+      label: "Refresh page",
+      variant: "secondary",
+      size: "sm",
+      onClick: () => window.location.reload(),
+    });
+
+    actions.append(installLink, refreshBtn);
+    wrap.append(hero, h, p, actions);
+    root.replaceChildren(wrap);
+    return;
+  }
+
+  const wrap = document.createElement("div");
+  wrap.className = "wg-wallet-stage wg-wallet-stage--left";
+
+  const h = document.createElement("h3");
+  h.className = "wg-wallet-stage__heading";
+  h.textContent = "What is a wallet?";
+
+  const features = document.createElement("div");
+  features.className = "wg-wallet-features";
+
+  const featureData = [
+    {
+      icon: "shieldCheck",
+      title: "Dedicated personal smart vault",
+      desc: "Deploy your own isolated EIP-1167 vault, set rolling spending limits, and pair MCP AI agents directly from your extension.",
+    },
+    {
+      icon: "lock",
+      title: "Self-custodial on QDay Aevum",
+      desc: "WardGate never sees your private key. Connected extensions switch automatically to Chain 44005.",
+    },
+  ];
+
+  for (const item of featureData) {
+    const row = document.createElement("div");
+    row.className = "wg-wallet-feature";
+
+    const iconBox = document.createElement("span");
+    iconBox.className = "wg-wallet-feature__icon";
+    iconBox.appendChild(createIcon(item.icon, 18));
+
+    const body = document.createElement("div");
+    body.className = "wg-wallet-feature__body";
+    const title = document.createElement("div");
+    title.className = "wg-wallet-feature__title";
+    title.textContent = item.title;
+    const desc = document.createElement("div");
+    desc.className = "wg-wallet-feature__desc";
+    desc.textContent = item.desc;
+
+    body.append(title, desc);
+    row.append(iconBox, body);
+    features.appendChild(row);
+  }
+
+  const catalog = state.wallet?.getWalletCatalog() || { installed: [], popular: [] };
+  const foot = document.createElement("div");
+  foot.className = "wg-wallet-stage__foot";
+
+  const footLabel = document.createElement("span");
+  footLabel.textContent =
+    catalog.installed.length > 0
+      ? `${catalog.installed.length} ${catalog.installed.length === 1 ? "extension" : "extensions"} detected`
+      : "Desktop extensions · EIP-6963";
+
+  foot.appendChild(footLabel);
+
+  if (catalog.popular.length > 0) {
+    foot.appendChild(
+      createButton({
+        label: "Get a wallet",
+        variant: "tertiary",
+        size: "sm",
+        onClick: () => {
+          const first = catalog.popular[0];
+          state.walletModalSelectedId = first.rdns;
+          renderWalletModalList();
+          renderWalletStage("install", first);
+        },
+      })
+    );
+  }
+
+  wrap.append(h, features, foot);
+  root.replaceChildren(wrap);
+}
+
+async function connectWalletFromModal(walletEntry) {
+  state.walletModalSelectedId = walletEntry.rdns;
+  renderWalletModalList();
+  renderWalletStage("connecting", walletEntry);
+
+  try {
+    const ws = await state.wallet.connect(walletEntry);
+    await refreshLiveState();
+
+    const pending = state.walletConnectPromise;
+    state.walletConnectPromise = null;
+    closeAccessibleModal($("wallet-connect-dialog"));
+    showToast("success", `Connected ${shortHash(ws.account)} via ${ws.walletName || walletEntry.name} on QDay Aevum.`);
+    if (pending) pending.resolve(ws);
+  } catch (err) {
+    const decoded = decodeError(err);
+    renderWalletStage("error", walletEntry, decoded.detail || err.message);
+    updateWalletUi(state.wallet.getState());
+  }
+}
+
+function renderWalletModalList() {
+  const container = $("wallet-modal-sections");
+  if (!container || !state.wallet) return;
+
+  const { installed, popular } = state.wallet.getWalletCatalog();
+  const frag = document.createDocumentFragment();
+
+  const buildRow = (entry) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `wg-wallet-row ${state.walletModalSelectedId === entry.rdns ? "is-selected" : ""}`;
+    btn.dataset.walletRdns = entry.rdns;
+
+    const img = document.createElement("img");
+    img.className = "wg-wallet-row__icon";
+    img.src = entry.icon;
+    img.alt = "";
+    img.width = 30;
+    img.height = 30;
+
+    const name = document.createElement("span");
+    name.className = "wg-wallet-row__name";
+    name.textContent = entry.name;
+
+    btn.append(img, name);
+
+    if (entry.installed) {
+      const tag = document.createElement("span");
+      tag.className = `wg-wallet-row__tag ${entry.recent ? "wg-wallet-row__tag--recent" : "wg-wallet-row__tag--installed"}`;
+      tag.textContent = entry.recent ? "Recent" : "Installed";
+      btn.appendChild(tag);
+      btn.addEventListener("click", () => connectWalletFromModal(entry));
+    } else {
+      btn.addEventListener("click", () => {
+        state.walletModalSelectedId = entry.rdns;
+        renderWalletModalList();
+        renderWalletStage("install", entry);
+      });
+    }
+
+    return btn;
+  };
+
+  if (installed.length > 0) {
+    const group = document.createElement("div");
+    group.className = "wg-wallet-group";
+    const label = document.createElement("div");
+    label.className = "wg-wallet-group__label wg-wallet-group__label--accent";
+    label.textContent = "Installed";
+    group.appendChild(label);
+    installed.forEach((w) => group.appendChild(buildRow(w)));
+    frag.appendChild(group);
+  }
+
+  if (popular.length > 0) {
+    const group = document.createElement("div");
+    group.className = "wg-wallet-group";
+    const label = document.createElement("div");
+    label.className = "wg-wallet-group__label";
+    label.textContent = installed.length > 0 ? "Popular desktop wallets" : "Desktop extensions";
+    group.appendChild(label);
+    popular.forEach((w) => group.appendChild(buildRow(w)));
+    frag.appendChild(group);
+  }
+
+  container.replaceChildren(frag);
+}
+
+function openWalletConnectModal({ awaitConnection = false } = {}) {
+  closeAllPopovers();
+  state.walletModalSelectedId = null;
+  renderWalletModalList();
+  renderWalletStage("intro");
+
+  const dlg = $("wallet-connect-dialog");
+  openAccessibleModal(dlg);
+
+  if (!awaitConnection) return Promise.resolve(null);
+
+  return new Promise((resolve, reject) => {
+    state.walletConnectPromise = { resolve, reject };
+  });
+}
+
+/* ==========================================================================
+   Multi-User Vault Discovery, Payment Modes & Window Meters
+   ========================================================================== */
+function updatePaymentModeUi(modeNum) {
+  state.paymentMode = Number(modeNum);
+  const isManual = state.paymentMode === 1;
+
+  $("active-vault-mode-slot")?.replaceChildren(
+    createBadge(isManual ? "Manual approval" : "Automatic mode", isManual ? "warning" : "success")
+  );
+  $("badge-mode-auto-slot")?.replaceChildren(createBadge(!isManual ? "Active" : "Inactive", !isManual ? "success" : "neutral"));
+  $("badge-mode-manual-slot")?.replaceChildren(createBadge(isManual ? "Active" : "Inactive", isManual ? "warning" : "neutral"));
+
+  const autoCard = $("mode-card-auto");
+  const manualCard = $("mode-card-manual");
+  autoCard?.classList.toggle("is-selected", !isManual);
+  manualCard?.classList.toggle("is-selected-warning", isManual);
+
+  const autoBtn = $("btn-set-mode-auto");
+  const manualBtn = $("btn-set-mode-manual");
+  if (autoBtn) {
+    autoBtn.disabled = !isManual;
+    autoBtn.textContent = !isManual ? "Automatic mode active" : "Activate automatic mode";
+  }
+  if (manualBtn) {
+    manualBtn.disabled = isManual;
+    manualBtn.textContent = isManual ? "Manual approval active" : "Activate manual approval mode";
+  }
+}
+
+function updateWindowMeter(fillId, textId, spentUnits, capUnits) {
+  const fill = $(fillId);
+  const text = $(textId);
+  if (!fill || !text) return;
+  const spent = BigInt(spentUnits || 0);
+  const cap = BigInt(capUnits || 0);
+
+  if (cap === 0n) {
+    fill.style.inlineSize = "0%";
+    fill.classList.remove("is-warning", "is-danger");
+    text.textContent = `${fmtShortNum(spent)} / ∞`;
+    return;
+  }
+
+  const pct = Math.min(100, Number((spent * 100n) / cap));
+  fill.style.inlineSize = `${pct}%`;
+  fill.classList.toggle("is-warning", pct >= 80 && pct < 95);
+  fill.classList.toggle("is-danger", pct >= 95);
+  text.textContent = `${fmtShortNum(spent)} / ${fmtShortNum(cap)}`;
 }
 
 function resetVaultKpisForNoVault() {
   state.vaultOwner = null;
   state.sessionKeys = [];
   state.selectedSessionKey = null;
-  $("kpi-vault-available").textContent = "— tUSD8";
-  $("kpi-vault-total").textContent = "—";
-  $("kpi-quarantine-reserved").textContent = "— tUSD8";
-  $("kpi-quarantine-count").textContent = "0";
-  $("tab-quarantine-badge").textContent = "0";
 
-  const pill = $("kpi-session-pill");
-  pill.textContent = "No Session";
-  pill.className = "pill pill-subtle";
-  $("meter-fill-day").style.width = "0%";
+  $("sum-vault-avail").textContent = "— tUSD8";
+  $("sum-vault-total").textContent = "Total — tUSD8";
+  $("sum-escrow-reserved").textContent = "— tUSD8";
+  $("sum-escrow-count").textContent = "0 pending";
+
+  $("liq-bar-avail").style.inlineSize = "100%";
+  $("liq-bar-locked").style.inlineSize = "0%";
+  $("liq-legend-avail").textContent = "Available: — tUSD8";
+  $("liq-legend-locked").textContent = "Held for review: — tUSD8";
+
+  ["nav-quarantine-count", "mobile-quarantine-count"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = "0";
+    el.classList.add("is-zero");
+  });
+
+  $("quarantine-summary-line").textContent = state.walletState?.connected
+    ? "Deploy your personal WardGate smart vault to manage held payments."
+    : "Connect a wallet and select a vault to view held payments.";
+
+  $("sum-session-badge-slot").replaceChildren(createBadge("No session", "neutral"));
+  $("session-alert-banner").hidden = true;
+  ["meter-fill-day", "meter-fill-week", "meter-fill-month"].forEach((id) => {
+    const el = $(id);
+    if (el) el.style.inlineSize = "0%";
+  });
   $("meter-text-day").textContent = "— / —";
-  $("meter-fill-week").style.width = "0%";
   $("meter-text-week").textContent = "— / —";
-  $("meter-fill-month").style.width = "0%";
   $("meter-text-month").textContent = "— / —";
-  $("kpi-max-per-tx").textContent = "—";
-  $("kpi-session-cooldown").textContent = "—";
+  $("sum-allowance-sub").textContent = "Max/tx — · Cooldown —";
 
-  const qTbody = $("quarantine-tbody");
-  qTbody.textContent = "";
-  const tr = document.createElement("tr");
-  const td = document.createElement("td");
-  td.colSpan = 6;
-  td.className = "empty-cell";
-  td.textContent = state.walletState?.connected
-    ? "Deploy your personal WardGate Smart Vault above to manage pending approvals."
-    : "Connect your wallet and select a vault to inspect pending approvals.";
-  tr.append(td);
-  qTbody.append(tr);
+  $("quarantine-loading").hidden = true;
+  $("quarantine-table-wrap").hidden = true;
+  $("quarantine-error").hidden = true;
+  $("quarantine-empty").replaceChildren(
+    createEmptyState({
+      icon: "shieldCheck",
+      title: state.walletState?.connected ? "No personal smart vault yet" : "Wallet not connected",
+      description: state.walletState?.connected
+        ? "Deploy your isolated EIP-1167 smart vault from the Vault bar to start managing agent payments."
+        : "Connect your desktop Web3 wallet to inspect pending approvals for your vault.",
+      action: state.walletState?.connected
+        ? { label: "Open Vault & Policy", variant: "secondary", onClick: () => switchView("policy") }
+        : { label: "Connect wallet", variant: "primary", onClick: () => openWalletConnectModal() },
+    })
+  );
+  $("quarantine-empty").hidden = false;
+
+  renderMcpAgentsTable();
 }
 
 async function discoverUserVaults() {
@@ -824,8 +1273,8 @@ async function discoverUserVaults() {
     disconnectedRow.hidden = true;
     onboardingRow.hidden = false;
     activeRow.hidden = true;
-    $("onboarding-owner-addr").textContent = shortAddr(ws.account);
-    $("predicted-vault-addr").textContent = "Awaiting WardGateVaultFactory deployment (npm run deploy:v2)";
+    $("onboarding-owner-addr").textContent = shortHash(ws.account);
+    $("predicted-vault-addr").textContent = "Awaiting WardGateVaultFactory deployment";
     $("btn-create-vault").disabled = true;
     state.userVaults = [];
     state.activeVaultAddress = null;
@@ -850,7 +1299,7 @@ async function discoverUserVaults() {
     onboardingRow.hidden = false;
     activeRow.hidden = true;
     $("predicted-vault-addr").textContent = predictedFirst;
-    $("onboarding-owner-addr").textContent = shortAddr(ws.account);
+    $("onboarding-owner-addr").textContent = shortHash(ws.account);
     state.activeVaultAddress = null;
     state.audit?.setVaultAddress(null);
     resetVaultKpisForNoVault();
@@ -875,74 +1324,24 @@ async function discoverUserVaults() {
   vaults.forEach((vAddr, idx) => {
     const opt = document.createElement("option");
     opt.value = vAddr;
-    opt.textContent = `Vault #${idx + 1} · ${shortAddr(vAddr)}`;
+    opt.textContent = `Vault #${idx + 1} · ${shortHash(vAddr)}`;
     if (vAddr === state.activeVaultAddress) opt.selected = true;
     selectEl.appendChild(opt);
   });
 
   $("link-active-vault-explorer").href = explorerAddress(state.activeVaultAddress);
-  $("dialog-vault-addr").textContent = shortAddr(state.activeVaultAddress);
   state.audit?.setVaultAddress(state.activeVaultAddress);
-}
-
-// ============================================================================
-// Batched Multicall3 Live State & Window Meters
-// ============================================================================
-
-function updatePaymentModeUi(modeNum) {
-  state.paymentMode = Number(modeNum);
-  const isManual = state.paymentMode === 1;
-
-  const topPill = $("active-vault-mode-pill");
-  topPill.textContent = isManual ? "Manual Approval Mode" : "Automatic Mode";
-  topPill.className = `pill ${isManual ? "pill-warning" : "pill-success"}`;
-
-  const autoCard = $("mode-card-auto");
-  const manualCard = $("mode-card-manual");
-  const autoBadge = $("badge-mode-auto");
-  const manualBadge = $("badge-mode-manual");
-  const autoBtn = $("btn-set-mode-auto");
-  const manualBtn = $("btn-set-mode-manual");
-
-  autoCard.classList.toggle("is-selected", !isManual);
-  manualCard.classList.toggle("is-selected", isManual);
-
-  autoBadge.textContent = !isManual ? "Active" : "Inactive";
-  autoBadge.className = `pill ${!isManual ? "pill-success" : "pill-subtle"}`;
-  autoBtn.disabled = !isManual;
-  autoBtn.textContent = !isManual ? "Automatic Mode Active" : "Activate Automatic Mode";
-
-  manualBadge.textContent = isManual ? "Active" : "Inactive";
-  manualBadge.className = `pill ${isManual ? "pill-warning" : "pill-subtle"}`;
-  manualBtn.disabled = isManual;
-  manualBtn.textContent = isManual ? "Manual Mode Active" : "Activate Manual Approval Mode";
-}
-
-function updateWindowMeter(fillId, textId, spentUnits, capUnits) {
-  const fill = $(fillId);
-  const text = $(textId);
-  const spent = BigInt(spentUnits || 0);
-  const cap = BigInt(capUnits || 0);
-
-  if (cap === 0n) {
-    fill.style.width = "0%";
-    text.textContent = `${fmtShortUsd(spent)} / Unlimited`;
-    return;
-  }
-
-  const pct = Math.min(100, Number((spent * 100n) / cap));
-  fill.style.width = `${pct}%`;
-  text.textContent = `${fmtShortUsd(spent)} / ${fmtShortUsd(cap)}`;
 }
 
 function syncSessionSelectDropdown(keys) {
   const sel = $("select-existing-session");
+  if (!sel) return;
   const prevValue = sel.value;
   sel.textContent = "";
 
   const defaultOpt = document.createElement("option");
   defaultOpt.value = "";
-  defaultOpt.textContent = "— Custom / New Session Key —";
+  defaultOpt.textContent = "— Custom / new session key —";
   sel.appendChild(defaultOpt);
 
   for (const k of keys) {
@@ -951,9 +1350,7 @@ function syncSessionSelectDropdown(keys) {
     const matchedAgent = state.pairedAgents.find(
       (a) => a.sessionKeyAddress?.toLowerCase() === k.toLowerCase()
     );
-    opt.textContent = matchedAgent
-      ? `${matchedAgent.agentName} (${shortAddr(k)})`
-      : shortAddr(k);
+    opt.textContent = matchedAgent ? `${matchedAgent.agentName} (${shortHash(k)})` : shortHash(k);
     if (state.selectedSessionKey && k.toLowerCase() === state.selectedSessionKey.toLowerCase()) {
       opt.selected = true;
     } else if (prevValue && k.toLowerCase() === prevValue.toLowerCase()) {
@@ -963,9 +1360,43 @@ function syncSessionSelectDropdown(keys) {
   }
 }
 
+function syncAddressTick(inputId, tickId) {
+  const input = $(inputId);
+  const tick = $(tickId);
+  if (!input || !tick) return;
+  tick.hidden = !ethers.isAddress(input.value.trim());
+}
+
+function updatePolicyPreview() {
+  const maxTx = Number($("input-max-per-tx").value.trim() || 0);
+  const autoMax = Number($("input-auto-approve-max").value.trim() || 0);
+  const daily = Number($("input-daily-cap").value.trim() || 0);
+  const weekly = Number($("input-weekly-cap").value.trim() || 0);
+  const monthly = Number($("input-monthly-cap").value.trim() || 0);
+  const cd = $("input-cooldown").value.trim() || "0";
+  const days = $("input-expiry-days").value.trim() || "30";
+
+  const autoInvalid = Number.isFinite(autoMax) && Number.isFinite(maxTx) && autoMax > maxTx;
+  const dailyInvalid = daily > 0 && daily < maxTx;
+  const weeklyInvalid = weekly > 0 && daily > 0 && weekly < daily;
+  const monthlyInvalid = monthly > 0 && weekly > 0 && monthly < weekly;
+
+  $("field-auto-approve-max")?.classList.toggle("has-error", autoInvalid);
+  $("field-daily-cap")?.classList.toggle("has-error", dailyInvalid);
+  $("field-weekly-cap")?.classList.toggle("has-error", weeklyInvalid);
+  $("field-monthly-cap")?.classList.toggle("has-error", monthlyInvalid);
+
+  const fmtAmt = (n) => (Number.isFinite(n) ? n.toFixed(2) : "0.00");
+  const fmtCap = (n, label) => (n > 0 ? `${fmtAmt(n)}/${label}` : `unlimited/${label}`);
+
+  $("policy-live-preview").textContent =
+    `Agent can spend up to ${fmtAmt(maxTx)} tUSD8/tx (auto-approve ≤ ${fmtAmt(autoMax)} tUSD8), ${fmtCap(daily, "day")}, ${fmtCap(weekly, "week")}, ${fmtCap(monthly, "month")}, every ${cd}s for ${days} days.`;
+}
+
 function populatePolicyFormFromSession(sessionKey, sessionView) {
   if (!sessionKey || !sessionView) return;
   $("input-session-key").value = sessionKey;
+  syncAddressTick("input-session-key", "tick-session-key");
   if (sessionView.maxPerTx > 0n) {
     $("input-max-per-tx").value = ethers.formatUnits(sessionView.maxPerTx, 6);
   }
@@ -985,8 +1416,12 @@ function populatePolicyFormFromSession(sessionKey, sessionView) {
   if (Number(sessionView.expiresAt) > nowSec && remDays <= 365) {
     $("input-expiry-days").value = String(remDays);
   }
+  updatePolicyPreview();
 }
 
+/* ==========================================================================
+   Batched Multicall3 Live On-Chain State Sync
+   ========================================================================== */
 async function fetchSnapshotViaMulticallOrDirect() {
   const { vault, registry, tusd8, multicall } = getReadContracts();
   const account = state.walletState?.account || null;
@@ -999,7 +1434,6 @@ async function fetchSnapshotViaMulticallOrDirect() {
 
   const blockNumPromise = state.rpcProvider.getBlockNumber();
 
-  // Try single-roundtrip Multicall3 first when deployed on the target network
   if (multicall) {
     try {
       const descriptors = [];
@@ -1058,11 +1492,10 @@ async function fetchSnapshotViaMulticallOrDirect() {
         return decoded;
       }
     } catch {
-      // Fallback to direct Promise.all if Multicall3 is absent on a local dev chain
+      // Fallback to direct Promise.all if Multicall3 is unavailable on a local chain
     }
   }
 
-  // Standard Promise.all fallback
   const [
     blockNum,
     sessionKeys,
@@ -1122,32 +1555,33 @@ async function refreshLiveState() {
     const account = state.walletState?.account;
     if (account && data.walletUsd !== undefined && data.walletGas !== undefined) {
       const qdayFmt = `${Number(ethers.formatEther(data.walletGas)).toFixed(4)} tQDAY`;
-      const usdFmt = fmtUsd(data.walletUsd);
-      $("kpi-wallet-tqday").textContent = qdayFmt;
-      $("kpi-wallet-tusd8").textContent = usdFmt;
-      $("wallet-capsule-balance").textContent = usdFmt;
-      $("modal-bal-tusd8").textContent = usdFmt;
-      $("modal-bal-tqday").textContent = qdayFmt;
+      $("sum-wallet-bal").textContent = fmtUsdSummary(data.walletUsd);
+      $("sum-wallet-bal").classList.remove("is-muted");
+      const isOwner = Boolean(state.vaultOwner && account.toLowerCase() === state.vaultOwner.toLowerCase());
+      const roleShort = state.activeVaultAddress ? (isOwner ? "Vault owner" : "Non-owner") : "No vault yet";
+      $("sum-wallet-sub").textContent = `${qdayFmt} gas · ${roleShort}`;
+      $("dropdown-bal-tusd8").textContent = fmtUsdDetail(data.walletUsd);
+      $("dropdown-bal-tqday").textContent = qdayFmt;
     } else if (!account) {
-      $("kpi-wallet-tqday").textContent = "— tQDAY";
-      $("kpi-wallet-tusd8").textContent = "— tUSD8";
-      $("wallet-capsule-balance").textContent = "— tUSD8";
-      $("modal-bal-tusd8").textContent = "— tUSD8";
-      $("modal-bal-tqday").textContent = "— tQDAY";
+      $("sum-wallet-bal").textContent = "Not connected";
+      $("sum-wallet-bal").classList.add("is-muted");
+      $("sum-wallet-sub").textContent = "Read-only mode";
+      $("dropdown-bal-tusd8").textContent = "—";
+      $("dropdown-bal-tqday").textContent = "—";
     }
 
     if (!state.activeVaultAddress || !data.snapshot) {
       updateWalletUi(state.wallet.getState());
+      await updateIntentPreview();
       return;
     }
 
     const keys = Array.from(data.sessionKeys || []).map((k) => ethers.getAddress(k));
     state.sessionKeys = keys;
 
-    let snap = data.snapshot;
+    const snap = data.snapshot;
     let sessionView = snap.session;
 
-    // Auto-select latest session key on first load if user already has sessions configured
     if (!state.selectedSessionKey && keys.length > 0) {
       state.selectedSessionKey = keys[keys.length - 1];
       const { vault } = getReadContracts();
@@ -1161,61 +1595,318 @@ async function refreshLiveState() {
     updatePaymentModeUi(snap.paymentMode);
     updateWalletUi(state.wallet.getState());
 
-    $("kpi-vault-available").textContent = fmtUsd(snap.vaultAvailable);
-    $("kpi-vault-total").textContent = fmtUsd(snap.vaultTotal);
-    $("kpi-quarantine-reserved").textContent = fmtUsd(snap.reservedQuarantine);
-    $("kpi-quarantine-count").textContent = String(snap.pendingQuarantineCount);
-    $("tab-quarantine-badge").textContent = String(snap.pendingQuarantineCount);
+    // Update wallet sub-line now that vaultOwner is known
+    if (account && data.walletGas !== undefined) {
+      const qdayFmt = `${Number(ethers.formatEther(data.walletGas)).toFixed(4)} tQDAY`;
+      const isOwner = Boolean(state.vaultOwner && account.toLowerCase() === state.vaultOwner.toLowerCase());
+      $("sum-wallet-sub").textContent = `${qdayFmt} gas · ${isOwner ? "Vault owner" : "Non-owner"}`;
+    }
 
-    const pill = $("kpi-session-pill");
+    // Summary Card + Stacked Liquidity Bar
+    $("sum-vault-avail").textContent = fmtUsdSummary(snap.vaultAvailable);
+    $("sum-vault-total").textContent = `Total ${fmtUsdSummary(snap.vaultTotal)}`;
+    $("sum-escrow-reserved").textContent = fmtUsdSummary(snap.reservedQuarantine);
+
+    const qCount = Number(snap.pendingQuarantineCount);
+    $("sum-escrow-count").textContent = `${qCount} pending`;
+
+    const totalNum = Number(ethers.formatUnits(snap.vaultTotal, 6));
+    const availNum = Number(ethers.formatUnits(snap.vaultAvailable, 6));
+    const availPct = totalNum > 0 ? Math.max(0, Math.min(100, (availNum / totalNum) * 100)) : 100;
+    const lockedPct = totalNum > 0 ? Math.max(0, 100 - availPct) : 0;
+    $("liq-bar-avail").style.inlineSize = `${availPct}%`;
+    $("liq-bar-locked").style.inlineSize = `${lockedPct}%`;
+    $("liq-legend-avail").textContent = `Available: ${fmtUsdSummary(snap.vaultAvailable)}`;
+    $("liq-legend-locked").textContent = `Held for review: ${fmtUsdSummary(snap.reservedQuarantine)}`;
+
+    ["nav-quarantine-count", "mobile-quarantine-count"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = String(qCount);
+      el.classList.toggle("is-zero", qCount === 0);
+    });
+    $("quarantine-summary-line").textContent =
+      qCount === 0
+        ? "No payments currently held for review on your active vault."
+        : `${qCount} ${qCount === 1 ? "payment" : "payments"} held, ${fmtUsdSummary(snap.reservedQuarantine)} reserved in escrow.`;
+
+    // Multi-Window Session Status & Alert Banner
     if (state.selectedSessionKey && sessionView && sessionView.maxPerTx > 0n) {
-      pill.textContent = sessionView.activeNow ? "Active" : "Revoked / Expired";
-      pill.className = `pill ${sessionView.activeNow ? "pill-success" : "pill-danger"}`;
+      state.policyMinScore = Number(sessionView.minReputationScore);
+      const isActive = Boolean(sessionView.activeNow);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const isExpired = sessionView.expiresAt > 0n && BigInt(nowSec) >= sessionView.expiresAt;
+
+      $("sum-session-badge-slot").replaceChildren(
+        createBadge(isActive ? "Active" : isExpired ? "Expired" : "Revoked", isActive ? "success" : "danger")
+      );
+
+      $("session-alert-banner").hidden = isActive;
+      if (!isActive) {
+        $("session-alert-text").textContent = isExpired
+          ? "Selected agent session has expired. Autonomous payments are paused until you save a new session."
+          : "Selected agent session is revoked. Autonomous payments are paused until you authorize a new session.";
+      }
 
       updateWindowMeter("meter-fill-day", "meter-text-day", sessionView.effectiveSpentDay, sessionView.dailyCap);
       updateWindowMeter("meter-fill-week", "meter-text-week", sessionView.effectiveSpentWeek, sessionView.weeklyCap);
       updateWindowMeter("meter-fill-month", "meter-text-month", sessionView.effectiveSpentMonth, sessionView.monthlyCap);
 
-      $("kpi-max-per-tx").textContent = fmtUsd(sessionView.maxPerTx);
       const cooldownRem = Number(sessionView.cooldownRemaining);
       state.cooldownLeft = cooldownRem;
       state.cooldownRule = Number(sessionView.cooldownSeconds);
-      $("kpi-session-cooldown").textContent =
-        cooldownRem > 0 ? `${cooldownRem}s locked` : `Ready (${sessionView.cooldownSeconds}s)`;
+      $("cooldown-policy-inline").textContent = String(sessionView.cooldownSeconds);
+      $("sum-allowance-sub").textContent =
+        cooldownRem > 0
+          ? `Max ${fmtShortNum(sessionView.maxPerTx)} tUSD8 · ${cooldownRem}s cooldown`
+          : `Max ${fmtShortNum(sessionView.maxPerTx)} tUSD8 · Ready (${sessionView.cooldownSeconds}s)`;
     } else {
-      pill.textContent = keys.length === 0 ? "No Session" : "Select Key";
-      pill.className = "pill pill-subtle";
-      $("meter-fill-day").style.width = "0%";
+      $("sum-session-badge-slot").replaceChildren(
+        createBadge(keys.length === 0 ? "No session" : "Select key", "neutral")
+      );
+      $("session-alert-banner").hidden = true;
+      ["meter-fill-day", "meter-fill-week", "meter-fill-month"].forEach((id) => {
+        const el = $(id);
+        if (el) el.style.inlineSize = "0%";
+      });
       $("meter-text-day").textContent = "— / —";
-      $("meter-fill-week").style.width = "0%";
       $("meter-text-week").textContent = "— / —";
-      $("meter-fill-month").style.width = "0%";
       $("meter-text-month").textContent = "— / —";
-      $("kpi-max-per-tx").textContent = "—";
-      $("kpi-session-cooldown").textContent = "—";
+      $("sum-allowance-sub").textContent = "Pair an MCP agent or configure a session key";
     }
 
-    // Sync SIWE-backed agent list and off-chain payment context when signed in
-    if (
-      state.siweAuthenticated &&
-      account &&
-      state.siweAddress?.toLowerCase() === account.toLowerCase()
-    ) {
+    // Sync SIWE-backed paired agents & off-chain payment context
+    if (isSiweMatchingWallet()) {
       await Promise.all([refreshMcpAgents(), refreshOffchainPayments()]);
+    } else {
+      renderMcpAgentsTable();
     }
 
     await refreshQuarantineTable(data.pendingIds ? Array.from(data.pendingIds) : null);
+    await updateIntentPreview();
   } catch (err) {
     console.error("Live RPC refresh error:", err);
   }
 }
 
-// ============================================================================
-// Quarantine Queue, Off-Chain Context &MCP Agents Table Rendering
-// ============================================================================
+/* ==========================================================================
+   Agent Lab — 6-Check Firewall Stepper & Live V2 Sandbox Runner
+   ========================================================================== */
+function buildFirewallSteps(mode, result) {
+  const base = [
+    { key: "session", label: "Session & lists", state: "skipped", detail: "" },
+    { key: "cooldown", label: "Cooldown", state: "skipped", detail: "" },
+    { key: "caps", label: "Per-tx & window caps", state: "skipped", detail: "" },
+    { key: "replay", label: "Replay & intent lock", state: "skipped", detail: "" },
+    { key: "solvency", label: "Vault solvency", state: "skipped", detail: "" },
+    { key: "trust", label: "Mode & ERC-8004 v2 trust", state: "skipped", detail: "" },
+  ];
 
+  if (mode === "running") {
+    base[0].state = "active";
+    base[0].detail = "Preflighting & relaying EIP-712 request on QDay Aevum…";
+    return base;
+  }
+
+  if (mode === "executed") {
+    for (const s of base) s.state = "pass";
+    base[0].detail = "Active session key · not denylisted";
+    base[1].detail = "Cooldown window elapsed";
+    base[2].detail = "Within maxPerTx, 24h, 7d, and 30d caps";
+    base[3].detail = "Unique taskId consumed";
+    base[4].detail = "Sufficient unreserved tUSD8 liquidity";
+    base[5].detail = "Automatic mode · counterparty meets trust floor";
+    return base;
+  }
+
+  if (mode === "quarantined") {
+    for (let i = 0; i < 5; i++) base[i].state = "pass";
+    base[5].state = "hold";
+    const reasonKey = result?.quarantine?.reason;
+    const reasonLabel = HOLD_REASON_LABELS[reasonKey] || reasonKey || "Held for owner approval";
+    const score = result?.quarantine?.recipientScore;
+    base[5].detail =
+      score !== undefined
+        ? `${reasonLabel} (score ${score}/100) — funds reserved safely in escrow`
+        : `${reasonLabel} — funds reserved safely in escrow`;
+    return base;
+  }
+
+  const code = result?.error?.code || "";
+  const failIndexMap = {
+    SessionInactiveOrExpired: 0,
+    InvalidSessionSignature: 0,
+    SignatureExpired: 0,
+    RecipientDenylisted: 0,
+    RecipientNotAllowlisted: 0,
+    CooldownActive: 1,
+    ExceedsPerTxCap: 2,
+    ExceedsDailyCap: 2,
+    ExceedsWeeklyCap: 2,
+    ExceedsMonthlyCap: 2,
+    TaskAlreadyProcessed: 3,
+    IntentMismatch: 3,
+    InsufficientVaultBalance: 4,
+  };
+  const failIdx = failIndexMap[code] ?? 2;
+  for (let i = 0; i < failIdx; i++) base[i].state = "pass";
+  base[failIdx].state = "fail";
+  base[failIdx].detail = result?.error?.title || "Blocked at zero-gas preflight";
+  return base;
+}
+
+function renderInspectionEmpty() {
+  $("inspection-empty").replaceChildren(
+    createEmptyState({
+      icon: "activity",
+      title: "Run a scenario to inspect the trace",
+      description: "Pair an MCP agent (or paste its bearer token) and select any scenario on the left to inspect all on-chain firewall gates.",
+    })
+  );
+  $("inspection-empty").hidden = false;
+  $("inspection-body").hidden = true;
+  $("btn-clear-trace").hidden = true;
+}
+
+function renderInspectionTrace({ mode, tone, title, detail, payloadObj, txHash = null, extraActionEl = null }) {
+  state.lastTracePayload = payloadObj;
+  $("inspection-empty").hidden = true;
+  $("inspection-body").hidden = false;
+  $("btn-clear-trace").hidden = false;
+
+  const steps = buildFirewallSteps(mode, payloadObj);
+  $("inspection-stepper").replaceChildren(createFirewallStepper(steps));
+
+  let actionEl = extraActionEl;
+  if (!actionEl && txHash && state.config?.explorerUrl) {
+    actionEl = createAddressChip(txHash, {
+      explorerUrl: explorerTx(txHash),
+      label: "transaction hash",
+      onCopy: () => showToast("info", "Transaction hash copied to clipboard."),
+    });
+  }
+
+  $("inspection-result").replaceChildren(
+    createCallout({
+      tone: tone || "info",
+      title,
+      body: detail,
+      actionEl,
+    })
+  );
+
+  renderSyntaxJson($("agent-trace-json"), payloadObj || {});
+}
+
+async function runSandboxFlow(payload, btn) {
+  const mcpToken = $("input-sandbox-mcp-token").value.trim();
+  if (!mcpToken.startsWith("wg_mcp_")) {
+    showToast(
+      "warning",
+      "Pair an MCP agent in AI Agents & MCP (or paste its wg_mcp_… bearer token) to run live Sandbox calls.",
+      null,
+      "MCP token required"
+    );
+    renderInspectionTrace({
+      mode: "blocked",
+      tone: "warning",
+      title: "MCP agent bearer token required",
+      detail: "Authorize a scoped MCP agent in the AI Agents & MCP tab—its token will automatically populate the Lab input.",
+      payloadObj: { hint: "Open AI Agents & MCP -> Authorize on-chain & generate MCP config" },
+      extraActionEl: createButton({
+        label: "Open AI Agents & MCP",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => switchView("mcp"),
+      }),
+    });
+    return;
+  }
+
+  setButtonLoading(btn, true);
+  try {
+    renderInspectionTrace({
+      mode: "running",
+      tone: "info",
+      title: "Executing live sandbox flow",
+      detail: "Contacting /api/agent/execute and running QDay Aevum firewall checks…",
+      payloadObj: { mode: payload.mode, vaultAddress: state.activeVaultAddress },
+    });
+
+    const { json } = await apiFetch("/api/agent/execute", {
+      method: "POST",
+      body: {
+        ...payload,
+        mcpToken,
+        vaultAddress: state.activeVaultAddress,
+      },
+    });
+
+    if (json.outcome === "executed") {
+      renderInspectionTrace({
+        mode: "executed",
+        tone: "success",
+        title: "Payment settled & resource unlocked (HTTP 200)",
+        detail: `Settled on QDay Aevum in block #${json.blockNumber ?? "—"}.`,
+        payloadObj: json,
+        txHash: json.txHash,
+      });
+      showToast("success", "x402 settlement confirmed and resource unlocked.", json.txHash);
+    } else if (json.outcome === "quarantined") {
+      const reasonLabel = HOLD_REASON_LABELS[json.quarantine?.reason] || json.quarantine?.reason || "Hold";
+      renderInspectionTrace({
+        mode: "quarantined",
+        tone: "warning",
+        title: `Held in Pending Approvals (#${json.quarantine?.qId ?? "?"} · ${reasonLabel})`,
+        detail: "Zero tUSD8 left your vault. Open Quarantine to review and approve or reject.",
+        payloadObj: json,
+        txHash: json.txHash,
+      });
+      showToast("warning", `Payment #${json.quarantine?.qId ?? "?"} held in Quarantine.`, json.txHash);
+    } else {
+      const errInfo = json.error || {
+        code: "FIREWALL_BLOCKED",
+        title: "Firewall rejected request",
+        detail: "Blocked deterministically at zero-gas preflight.",
+      };
+      const isExpectedDefense = payload.mode === "prompt_injection" || (payload.mode === "velocity_test" && errInfo.code === "CooldownActive");
+      renderInspectionTrace({
+        mode: "blocked",
+        tone: isExpectedDefense ? "success" : "danger",
+        title: isExpectedDefense ? `Blocked at preflight: ${errInfo.title || errInfo.code}` : errInfo.title || errInfo.code,
+        detail: errInfo.detail || "Transaction rejected by WardGateVaultV2 rules.",
+        payloadObj: json,
+        txHash: json.txHash || null,
+      });
+      state.audit?.recordRevertTelemetry({
+        code: errInfo.code || "REVERT",
+        title: errInfo.title || "Firewall rejection",
+        detail: errInfo.detail || "Blocked at preflight",
+        txHash: json.txHash || null,
+      });
+      showToast(
+        isExpectedDefense ? "success" : "error",
+        errInfo.detail || "Blocked by smart vault rules.",
+        json.txHash || null,
+        errInfo.title || "Blocked"
+      );
+    }
+
+    await refreshLiveState();
+    await state.audit?.refresh();
+  } catch (err) {
+    const decoded = decodeError(err);
+    showToast("error", decoded.detail, null, decoded.title);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+}
+
+/* ==========================================================================
+   Quarantine Queue, Off-Chain Context & Confirmation Modal
+   ========================================================================== */
 async function refreshOffchainPayments() {
-  if (!state.activeVaultAddress || !state.siweAuthenticated) return;
+  if (!state.activeVaultAddress || !isSiweMatchingWallet()) return;
   const res = await apiFetch(`/api/payments?vault=${encodeURIComponent(state.activeVaultAddress)}`);
   if (res.ok && Array.isArray(res.json.items)) {
     state.offchainPayments = res.json.items;
@@ -1228,29 +1919,210 @@ async function refreshOffchainPayments() {
   }
 }
 
+function openQuarantineConfirmModal({ qId, approve, recipient, amountUnits, taskId, reasonLabel }) {
+  state.pendingQuarantineAction = { qId, approve, recipient, amountUnits, taskId };
+  const dlg = $("quarantine-confirm-dialog");
+  $("q-confirm-title").textContent = approve ? "Approve held payment" : "Reject held payment";
+  $("q-confirm-copy").textContent = approve
+    ? `Release ${fmtUsdDetail(amountUnits)} from escrow to this counterparty? This transfer is irreversible once confirmed.`
+    : `Reject payment #${qId}, unlock ${fmtUsdDetail(amountUnits)}, and refund its reserved spending-window budget?`;
+
+  const meta = $("q-confirm-meta");
+  meta.textContent = "";
+
+  const r1 = document.createElement("div");
+  r1.className = "wg-hash-row";
+  const r1Lbl = document.createElement("span");
+  r1Lbl.className = "wg-hash-row__label";
+  r1Lbl.textContent = "Amount";
+  const r1Val = document.createElement("span");
+  r1Val.className = "wg-tabular";
+  r1Val.style.fontWeight = "600";
+  r1Val.textContent = fmtUsdDetail(amountUnits);
+  r1.append(r1Lbl, r1Val);
+
+  const r2 = document.createElement("div");
+  r2.className = "wg-hash-row";
+  const r2Lbl = document.createElement("span");
+  r2Lbl.className = "wg-hash-row__label";
+  r2Lbl.textContent = "Hold reason";
+  r2.append(r2Lbl, createBadge(reasonLabel || "Held for review", "warning"));
+
+  const r3 = document.createElement("div");
+  r3.className = "wg-hash-row";
+  const r3Lbl = document.createElement("span");
+  r3Lbl.className = "wg-hash-row__label";
+  r3Lbl.textContent = "Recipient";
+  r3.append(
+    r3Lbl,
+    createAddressChip(recipient, {
+      explorerUrl: explorerAddress(recipient),
+      label: "recipient address",
+      onCopy: () => showToast("info", "Recipient address copied."),
+    })
+  );
+
+  meta.append(r1, r2, r3);
+
+  const confirmBtn = $("btn-q-confirm-action");
+  confirmBtn.className = `wg-btn ${approve ? "wg-btn--primary" : "wg-btn--destructive"}`;
+  confirmBtn.textContent = approve ? "Approve payment" : "Reject payment";
+
+  openAccessibleModal(dlg);
+}
+
+async function executePendingQuarantineDecision() {
+  const action = state.pendingQuarantineAction;
+  if (!action) return;
+  const confirmBtn = $("btn-q-confirm-action");
+  setButtonLoading(confirmBtn, true);
+  try {
+    const vaultAddr = requireActiveVaultAddress();
+    const signer = await requireSigner();
+    const { vault } = getWriteContracts(signer, vaultAddr);
+    showToast("info", `${action.approve ? "Approving" : "Rejecting"} payment #${action.qId}…`);
+
+    const tx = action.approve
+      ? await vault.approveQuarantined(action.qId)
+      : await vault.rejectQuarantined(action.qId);
+    const receipt = await tx.wait();
+
+    if (isSiweMatchingWallet()) {
+      await apiFetch("/api/payments", {
+        method: "POST",
+        body: {
+          action: "record_resolution",
+          vaultAddress: vaultAddr,
+          qId: Number(action.qId),
+          status: action.approve ? "approved" : "rejected",
+          txHash: receipt.hash,
+        },
+      }).catch(() => {});
+    }
+
+    closeAccessibleModal($("quarantine-confirm-dialog"));
+    showToast(
+      action.approve ? "success" : "info",
+      action.approve
+        ? `Released ${fmtUsdDetail(action.amountUnits)} in block #${receipt.blockNumber}.`
+        : `Rejected #${action.qId} and refunded ${fmtUsdDetail(action.amountUnits)} to available balance and window limits.`,
+      receipt.hash
+    );
+
+    if (action.approve) {
+      const isTrustedTarget =
+        state.config.trustedMerchantAddress &&
+        action.recipient?.toLowerCase() === state.config.trustedMerchantAddress.toLowerCase();
+      state.lastApprovedQuarantine = {
+        qId: String(action.qId),
+        txHash: receipt.hash,
+        taskId: action.taskId,
+        vaultAddress: vaultAddr,
+        endpoint: isTrustedTarget ? "trusted" : "untrusted",
+      };
+      const verifyBtn = createButton({
+        label: "Verify x402 unlock (HTTP 200)",
+        variant: "secondary",
+        size: "sm",
+        onClick: handleVerifyQuarantineUnlock,
+      });
+      $("quarantine-unlock-slot").replaceChildren(
+        createCallout({
+          tone: "success",
+          title: "Payment approved & settled on-chain",
+          body: `Pending item #${action.qId} settled in tx ${shortHash(receipt.hash)}. Verify that the x402 endpoint unlocks HTTP 200 with this receipt.`,
+          actionEl: verifyBtn,
+        })
+      );
+      $("quarantine-unlock-slot").hidden = false;
+    }
+
+    await refreshLiveState();
+    await state.audit?.refresh();
+  } catch (err) {
+    const decoded = decodeError(err);
+    showToast("error", decoded.detail, null, decoded.title);
+  } finally {
+    setButtonLoading(confirmBtn, false);
+  }
+}
+
+async function handleVerifyQuarantineUnlock(e) {
+  if (!state.lastApprovedQuarantine) return;
+  const btn = e.currentTarget;
+  setButtonLoading(btn, true);
+  try {
+    const { json } = await apiFetch("/api/agent/execute", {
+      method: "POST",
+      body: {
+        mode: "verify_unlock",
+        endpoint: state.lastApprovedQuarantine.endpoint || "untrusted",
+        txHash: state.lastApprovedQuarantine.txHash,
+        taskId: state.lastApprovedQuarantine.taskId,
+        vaultAddress: state.lastApprovedQuarantine.vaultAddress,
+      },
+    });
+    switchView("agent");
+    renderInspectionTrace({
+      mode: json.ok ? "executed" : "blocked",
+      tone: json.ok ? "success" : "danger",
+      title: json.ok ? "Held endpoint unlocked (HTTP 200)" : `Endpoint returned HTTP ${json.httpStatus}`,
+      detail: "Verified factory-deployed vault settlement emitted by your approval transaction.",
+      payloadObj: json,
+      txHash: state.lastApprovedQuarantine.txHash,
+    });
+    showToast(
+      json.ok ? "success" : "error",
+      json.ok ? "Endpoint unlocked using your approval transaction." : `Endpoint returned HTTP ${json.httpStatus}.`,
+      state.lastApprovedQuarantine.txHash
+    );
+  } catch (err) {
+    showToast("error", err.message);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+}
+
 async function refreshQuarantineTable(pendingIds = null) {
+  const loadingEl = $("quarantine-loading");
+  const errorEl = $("quarantine-error");
+  const emptyEl = $("quarantine-empty");
+  const wrapEl = $("quarantine-table-wrap");
   const tbody = $("quarantine-tbody");
   const { vault, registry } = getReadContracts();
 
-  if (!vault) {
-    return;
+  if (!vault) return;
+
+  if (!state.quarantineLoadedOnce) {
+    loadingEl.replaceChildren(createTableSkeleton(3));
+    loadingEl.hidden = false;
+    wrapEl.hidden = true;
+    emptyEl.hidden = true;
+    errorEl.hidden = true;
   }
 
   try {
     const ids = pendingIds ?? Array.from(await vault.getPendingQuarantinePage(0, 25));
-    $("tab-quarantine-badge").textContent = String(ids.length);
-    $("kpi-quarantine-count").textContent = String(ids.length);
+    state.quarantineLoadedOnce = true;
+    loadingEl.hidden = true;
+    errorEl.hidden = true;
 
-    tbody.textContent = "";
     if (ids.length === 0) {
-      const tr = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 6;
-      td.className = "empty-cell";
-      td.textContent =
-        "No pending payments on this vault. Switch to Manual Approval Mode or call an unattested endpoint to test holding.";
-      tr.append(td);
-      tbody.append(tr);
+      document.querySelectorAll('.wg-menu-popover[data-portal="true"]').forEach((el) => el.remove());
+      wrapEl.hidden = true;
+      emptyEl.replaceChildren(
+        createEmptyState({
+          icon: "shieldCheck",
+          title: "No payments held for review",
+          description: "Payments paused by Manual Approval Mode, low ERC-8004 trust, or your auto-approve ceiling will appear here.",
+          action: {
+            label: "Open Agent Lab",
+            variant: "secondary",
+            onClick: () => switchView("agent"),
+          },
+        })
+      );
+      emptyEl.hidden = false;
       return;
     }
 
@@ -1262,102 +2134,186 @@ async function refreshQuarantineTable(pendingIds = null) {
       })
     );
 
+    emptyEl.hidden = true;
+    wrapEl.hidden = false;
+    document.querySelectorAll('.wg-menu-popover[data-portal="true"]').forEach((el) => el.remove());
+    tbody.textContent = "";
+
     for (const row of rows) {
       const offchain = state.offchainByQId.get(row.qId);
+      const reasonCode = Number(row.meta.reason);
+      const reasonLabel = HOLD_REASON_LABELS[reasonCode] || "Held pending";
       const tr = document.createElement("tr");
 
       // Col 1: ID
       const th = document.createElement("th");
       th.scope = "row";
+      th.dataset.label = "ID";
+      th.className = "wg-mono";
       th.textContent = `#${row.qId}`;
 
       // Col 2: Hold Reason
       const tdReason = document.createElement("td");
-      tdReason.dataset.label = "Hold Reason";
-      const reasonCode = Number(row.meta.reason);
-      const reasonPill = document.createElement("span");
-      reasonPill.className = `pill ${reasonCode === 1 ? "pill-info" : "pill-warning"}`;
-      reasonPill.textContent = HOLD_REASON_LABELS[reasonCode] || "Held Pending";
-      tdReason.appendChild(reasonPill);
+      tdReason.dataset.label = "Hold reason";
+      tdReason.appendChild(createBadge(reasonLabel, reasonCode === 1 ? "info" : "warning"));
 
       // Col 3: Agent & Context
       const tdAgent = document.createElement("td");
-      tdAgent.dataset.label = "Agent & Context";
-      const agentStrong = document.createElement("strong");
+      tdAgent.dataset.label = "Agent & context";
       const matchedAgent = state.pairedAgents.find(
         (a) => a.sessionKeyAddress?.toLowerCase() === row.payment.sessionKey.toLowerCase()
       );
-      agentStrong.textContent =
-        offchain?.agentName || matchedAgent?.agentName || `Session ${shortAddr(row.payment.sessionKey)}`;
-      const contextSub = document.createElement("div");
-      contextSub.className = "muted mono";
-      contextSub.style.fontSize = "var(--fs-2xs)";
-      contextSub.textContent = offchain?.agentReason || offchain?.x402Url || shortAddr(row.meta.taskId);
-      tdAgent.append(agentStrong, contextSub);
+      const agentName = document.createElement("div");
+      agentName.style.fontWeight = "500";
+      agentName.textContent = offchain?.agentName || matchedAgent?.agentName || `Session ${shortHash(row.payment.sessionKey)}`;
+      const ctxSub = document.createElement("div");
+      ctxSub.className = "wg-cell-sub wg-mono";
+      ctxSub.textContent = offchain?.agentReason || offchain?.x402Url || shortHash(row.meta.taskId);
+      tdAgent.append(agentName, ctxSub);
 
-      // Col 4: Recipient & Trust
+      // Col 4: Recipient
       const tdRec = document.createElement("td");
-      tdRec.dataset.label = "Recipient & Trust";
-      const recLink = document.createElement("a");
-      recLink.href = explorerAddress(row.payment.recipient);
-      recLink.target = "_blank";
-      recLink.rel = "noopener noreferrer";
-      recLink.className = "mono-link";
-      recLink.textContent = shortAddr(row.payment.recipient);
-      const scoreSpan = document.createElement("div");
-      scoreSpan.className = "muted";
-      scoreSpan.style.fontSize = "var(--fs-2xs)";
-      scoreSpan.textContent = `Score ${row.liveScore}/100 (min ${row.meta.minRequiredScore})`;
-      tdRec.append(recLink, scoreSpan);
+      tdRec.dataset.label = "Recipient";
+      tdRec.appendChild(
+        createAddressChip(row.payment.recipient, {
+          explorerUrl: explorerAddress(row.payment.recipient),
+          label: "recipient",
+          onCopy: () => showToast("info", "Recipient address copied."),
+        })
+      );
 
-      // Col 5: Amount
+      // Col 5: Score
+      const tdScore = document.createElement("td");
+      tdScore.dataset.label = "Score";
+      const scoreWrap = document.createElement("div");
+      scoreWrap.className = "wg-score-cell";
+      const scoreText = document.createElement("span");
+      scoreText.className = "wg-score-cell__text";
+      scoreText.textContent = `${row.liveScore} / min ${row.meta.minRequiredScore}`;
+      const bar = document.createElement("div");
+      bar.className = "wg-mini-bar";
+      const fill = document.createElement("div");
+      fill.className = `wg-mini-bar__fill ${row.liveScore >= Number(row.meta.minRequiredScore) ? "is-pass" : ""}`;
+      fill.style.inlineSize = `${Math.min(100, row.liveScore)}%`;
+      bar.appendChild(fill);
+      scoreWrap.append(scoreText, bar);
+      tdScore.appendChild(scoreWrap);
+
+      // Col 6: Amount
       const tdAmt = document.createElement("td");
       tdAmt.dataset.label = "Amount";
-      tdAmt.className = "mono";
-      tdAmt.textContent = fmtUsd(row.payment.amount);
+      tdAmt.className = "is-num";
+      tdAmt.textContent = fmtUsdSummary(row.payment.amount);
 
-      // Col 6: Owner Decision
+      // Col 7: Age
+      const tdAge = document.createElement("td");
+      tdAge.dataset.label = "Age";
+      tdAge.className = "wg-muted";
+      tdAge.textContent = formatRelativeAge(row.meta.createdAt);
+
+      // Col 8: Actions
       const tdActions = document.createElement("td");
-      tdActions.dataset.label = "Decision";
-      const btnWrap = document.createElement("div");
-      btnWrap.className = "button-row";
+      tdActions.dataset.mobileActions = "true";
+      tdActions.className = "is-num";
 
-      const approveBtn = document.createElement("button");
-      approveBtn.type = "button";
-      approveBtn.className = "btn btn-primary btn-xs";
-      approveBtn.textContent = "Approve";
-      approveBtn.addEventListener("click", () =>
-        handleResolveQuarantine(row.qId, true, row.meta.taskId, row.payment.recipient, approveBtn)
-      );
+      const actionWrap = document.createElement("div");
+      actionWrap.className = "wg-table-actions";
 
-      const rejectBtn = document.createElement("button");
-      rejectBtn.type = "button";
-      rejectBtn.className = "btn btn-danger-outline btn-xs";
-      rejectBtn.textContent = "Reject";
-      rejectBtn.addEventListener("click", () =>
-        handleResolveQuarantine(row.qId, false, row.meta.taskId, row.payment.recipient, rejectBtn)
-      );
+      const approveBtn = createButton({
+        label: "Approve",
+        variant: "secondary",
+        size: "sm",
+        onClick: () =>
+          openQuarantineConfirmModal({
+            qId: row.qId,
+            approve: true,
+            recipient: row.payment.recipient,
+            amountUnits: row.payment.amount,
+            taskId: row.meta.taskId,
+            reasonLabel,
+          }),
+      });
 
-      btnWrap.append(approveBtn, rejectBtn);
-      tdActions.append(btnWrap);
+      const menuWrap = document.createElement("div");
+      menuWrap.className = "wg-menu-wrap";
 
-      tr.append(th, tdReason, tdAgent, tdRec, tdAmt, tdActions);
-      tbody.append(tr);
+      const popover = document.createElement("div");
+      popover.className = "wg-menu-popover";
+      popover.dataset.portal = "true";
+      popover.hidden = true;
+      popover.setAttribute("role", "menu");
+
+      const moreBtn = createButton({
+        variant: "tertiary",
+        icon: "moreHorizontal",
+        ariaLabel: `More actions for payment #${row.qId}`,
+        onClick: (e) => {
+          e.stopPropagation();
+          const wasOpen = !popover.hidden;
+          closeAllPopovers();
+          if (!wasOpen) {
+            positionFloatingPopover(moreBtn, popover);
+            moreBtn.setAttribute("aria-expanded", "true");
+          }
+        },
+      });
+      moreBtn.classList.add("wg-btn--icon");
+      moreBtn.setAttribute("aria-haspopup", "menu");
+      moreBtn.setAttribute("aria-expanded", "false");
+
+      const rejectItem = document.createElement("button");
+      rejectItem.type = "button";
+      rejectItem.className = "wg-menu-item wg-menu-item--danger";
+      rejectItem.setAttribute("role", "menuitem");
+      rejectItem.append(createIcon("xCircle", 16), document.createTextNode("Reject payment"));
+      rejectItem.addEventListener("click", () => {
+        closeAllPopovers();
+        openQuarantineConfirmModal({
+          qId: row.qId,
+          approve: false,
+          recipient: row.payment.recipient,
+          amountUnits: row.payment.amount,
+          taskId: row.meta.taskId,
+          reasonLabel,
+        });
+      });
+
+      popover.appendChild(rejectItem);
+      document.body.appendChild(popover);
+      menuWrap.append(moreBtn);
+      actionWrap.append(approveBtn, menuWrap);
+      tdActions.appendChild(actionWrap);
+
+      tr.append(th, tdReason, tdAgent, tdRec, tdScore, tdAmt, tdAge, tdActions);
+      tbody.appendChild(tr);
     }
   } catch (err) {
-    tbody.textContent = "";
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 6;
-    td.className = "empty-cell";
-    td.textContent = `Error loading pending queue: ${err.message}`;
-    tr.append(td);
-    tbody.append(tr);
+    state.quarantineLoadedOnce = true;
+    loadingEl.hidden = true;
+    wrapEl.hidden = true;
+    emptyEl.hidden = true;
+    errorEl.replaceChildren(
+      createCallout({
+        tone: "danger",
+        title: "Could not load held payments",
+        body: err.message || "Unable to reach QDay Aevum RPC.",
+        actionEl: createButton({
+          label: "Retry",
+          variant: "secondary",
+          size: "sm",
+          onClick: () => refreshQuarantineTable(),
+        }),
+      })
+    );
+    errorEl.hidden = false;
   }
 }
 
+/* ==========================================================================
+   AI Agents & MCP Connections Table
+   ========================================================================== */
 async function refreshMcpAgents() {
-  if (!state.siweAuthenticated || !state.activeVaultAddress) {
+  if (!isSiweMatchingWallet() || !state.activeVaultAddress) {
     renderMcpAgentsTable();
     return;
   }
@@ -1376,30 +2332,67 @@ async function refreshMcpAgents() {
 }
 
 function renderMcpAgentsTable() {
+  const emptyEl = $("mcp-agents-empty");
+  const wrapEl = $("mcp-agents-table-wrap");
   const tbody = $("mcp-agents-tbody");
-  tbody.textContent = "";
+  if (!emptyEl || !wrapEl || !tbody) return;
 
-  if (!state.siweAuthenticated) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 5;
-    td.className = "empty-cell";
-    td.textContent = "Click Sign In (Gasless) in the vault bar above to view and manage paired MCP agents.";
-    tr.append(td);
-    tbody.append(tr);
+  if (!state.activeVaultAddress) {
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "cpu",
+        title: "Select or deploy a smart vault",
+        description: "Connect your wallet and deploy a personal smart vault to pair AI agents over Streamable HTTP MCP.",
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
+
+  if (!isSiweMatchingWallet()) {
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "key",
+        title: "Sign in to manage paired MCP agents",
+        description: "Authenticate once with a gasless EIP-4361 wallet signature to view, pair, or revoke MCP bearer tokens for this vault.",
+        action: {
+          label: "Sign in (gasless)",
+          variant: "primary",
+          onClick: async () => {
+            try {
+              await ensureSiweAuthenticated();
+              showToast("success", "Signed in via gasless EIP-4361 SIWE.");
+              await refreshLiveState();
+            } catch (err) {
+              const decoded = decodeError(err);
+              showToast("error", decoded.detail, null, decoded.title);
+            }
+          },
+        },
+      })
+    );
+    emptyEl.hidden = false;
     return;
   }
 
   if (state.pairedAgents.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 5;
-    td.className = "empty-cell";
-    td.textContent = "No MCP agents paired to this vault yet. Authorize an agent on the left to generate your config.";
-    tr.append(td);
-    tbody.append(tr);
+    wrapEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "cpu",
+        title: "No MCP agents paired yet",
+        description: "Fill out the pairing form on the left to authorize a scoped session key on-chain and generate your Cursor / Claude MCP JSON config.",
+      })
+    );
+    emptyEl.hidden = false;
     return;
   }
+
+  emptyEl.hidden = true;
+  wrapEl.hidden = false;
+  tbody.textContent = "";
 
   const nowSec = Math.floor(Date.now() / 1000);
   for (const agent of state.pairedAgents) {
@@ -1407,275 +2400,434 @@ function renderMcpAgentsTable() {
 
     const th = document.createElement("th");
     th.scope = "row";
+    th.dataset.label = "Agent";
     th.textContent = agent.agentName;
 
     const tdKey = document.createElement("td");
-    tdKey.dataset.label = "Session Key";
-    tdKey.className = "mono";
-    tdKey.textContent = shortAddr(agent.sessionKeyAddress);
+    tdKey.dataset.label = "Session key";
+    tdKey.appendChild(
+      createAddressChip(agent.sessionKeyAddress, {
+        explorerUrl: explorerAddress(agent.sessionKeyAddress),
+        label: "session key",
+        onCopy: () => showToast("info", "Session key copied."),
+      })
+    );
 
     const tdToken = document.createElement("td");
     tdToken.dataset.label = "Token";
-    tdToken.className = "mono";
-    tdToken.textContent = `${agent.tokenPrefix}...`;
+    tdToken.className = "wg-mono wg-muted";
+    tdToken.textContent = `${agent.tokenPrefix}…`;
 
     const isRevoked = Boolean(agent.revokedAt);
     const isExpired = agent.expiresAt && Number(agent.expiresAt) <= nowSec;
 
     const tdStatus = document.createElement("td");
     tdStatus.dataset.label = "Status";
-    const pill = document.createElement("span");
-    pill.className = `pill ${isRevoked || isExpired ? "pill-danger" : "pill-success"}`;
-    pill.textContent = isRevoked ? "Revoked" : isExpired ? "Expired" : "Active";
-    tdStatus.appendChild(pill);
+    tdStatus.appendChild(
+      createBadge(isRevoked ? "Revoked" : isExpired ? "Expired" : "Active", isRevoked || isExpired ? "danger" : "success")
+    );
 
     const tdActions = document.createElement("td");
-    tdActions.dataset.label = "Actions";
+    tdActions.dataset.mobileActions = "true";
+    tdActions.className = "is-num";
     const rowBtns = document.createElement("div");
-    rowBtns.className = "button-row";
+    rowBtns.className = "wg-table-actions";
 
     if (!isRevoked) {
-      const revokeTokenBtn = document.createElement("button");
-      revokeTokenBtn.type = "button";
-      revokeTokenBtn.className = "btn btn-ghost btn-xs";
-      revokeTokenBtn.textContent = "Revoke Token";
-      revokeTokenBtn.addEventListener("click", async () => {
-        await withBusy(revokeTokenBtn, "Revoking...", async () => {
-          const res = await apiFetch("/api/agents", {
-            method: "POST",
-            body: { action: "revoke", agentId: agent.id },
-          });
-          if (!res.ok) throw new Error(res.json?.error || "Failed to revoke MCP token.");
-          showBanner("warning", `MCP token for "${agent.agentName}" revoked off-chain immediately.`);
-          await refreshMcpAgents();
-        });
+      const revokeTokenBtn = createButton({
+        label: "Revoke token",
+        variant: "secondary",
+        size: "sm",
+        onClick: async (e) => {
+          const btn = e.currentTarget;
+          setButtonLoading(btn, true);
+          try {
+            const res = await apiFetch("/api/agents", {
+              method: "POST",
+              body: { action: "revoke", agentId: agent.id },
+            });
+            if (!res.ok) throw new Error(res.json?.error || "Failed to revoke MCP token.");
+            showToast("warning", `MCP token for "${agent.agentName}" revoked off-chain immediately.`);
+            await refreshMcpAgents();
+          } catch (err) {
+            const decoded = decodeError(err);
+            showToast("error", decoded.detail, null, decoded.title);
+          } finally {
+            setButtonLoading(btn, false);
+          }
+        },
       });
       rowBtns.appendChild(revokeTokenBtn);
     }
 
-    const killChainBtn = document.createElement("button");
-    killChainBtn.type = "button";
-    killChainBtn.className = "btn btn-danger-outline btn-xs";
-    killChainBtn.textContent = "Kill Key On-Chain";
-    killChainBtn.addEventListener("click", async () => {
-      await withBusy(killChainBtn, "Revoking...", async () => {
-        const signer = await requireSigner();
-        const { vault } = getWriteContracts(signer);
-        const tx = await vault.emergencyRevoke(agent.sessionKeyAddress);
-        showBanner("info", "Submitted emergencyRevoke(...)...", tx.hash);
-        const receipt = await tx.wait();
-        showBanner("warning", `Session key ${shortAddr(agent.sessionKeyAddress)} disabled on-chain.`, receipt.hash);
-        await refreshLiveState();
-        await state.audit.refresh();
-      });
+    const killChainBtn = createButton({
+      label: "Kill on-chain",
+      variant: "destructive",
+      size: "sm",
+      onClick: async (e) => {
+        const btn = e.currentTarget;
+        setButtonLoading(btn, true);
+        try {
+          const vaultAddr = requireActiveVaultAddress();
+          const signer = await requireSigner();
+          const { vault } = getWriteContracts(signer, vaultAddr);
+          const tx = await vault.emergencyRevoke(agent.sessionKeyAddress);
+          showToast("info", "Submitted emergencyRevoke on QDay Aevum…", tx.hash);
+          const receipt = await tx.wait();
+          showToast("warning", `Session key ${shortHash(agent.sessionKeyAddress)} disabled on-chain.`, receipt.hash);
+          await refreshLiveState();
+          await state.audit?.refresh();
+        } catch (err) {
+          const decoded = decodeError(err);
+          showToast("error", decoded.detail, null, decoded.title);
+        } finally {
+          setButtonLoading(btn, false);
+        }
+      },
     });
     rowBtns.appendChild(killChainBtn);
 
     tdActions.appendChild(rowBtns);
     tr.append(th, tdKey, tdToken, tdStatus, tdActions);
-    tbody.append(tr);
+    tbody.appendChild(tr);
   }
+}
+
+/* ==========================================================================
+   Audit Log Table, Search, Range, CSV Export & Right-Side Detail Drawer
+   ========================================================================== */
+function getFilteredAuditEntries(allEntries) {
+  const filter = state.activeAuditFilter;
+  const q = state.auditSearchQuery.trim().toLowerCase();
+  return allEntries.filter((e) => {
+    if (filter !== "all" && e.type !== filter) return false;
+    if (!q) return true;
+    return (
+      (e.txHash || "").toLowerCase().includes(q) ||
+      (e.summary || "").toLowerCase().includes(q) ||
+      (e.label || "").toLowerCase().includes(q) ||
+      (e.rawName || "").toLowerCase().includes(q)
+    );
+  });
+}
+
+function openAuditDrawer(entry, triggerEl) {
+  state.drawerTriggerEl = triggerEl instanceof HTMLElement ? triggerEl : null;
+  $("drawer-title").textContent = entry.label;
+  const body = $("audit-drawer-body");
+  body.textContent = "";
+
+  const statusTone =
+    entry.severity === "success"
+      ? "success"
+      : entry.severity === "warning"
+        ? "warning"
+        : entry.severity === "danger"
+          ? "danger"
+          : "neutral";
+
+  const metaCard = document.createElement("div");
+  metaCard.className = "wg-hash-panel";
+
+  const statusRow = document.createElement("div");
+  statusRow.className = "wg-hash-row";
+  const sLbl = document.createElement("span");
+  sLbl.className = "wg-hash-row__label";
+  sLbl.textContent = "Outcome";
+  statusRow.append(sLbl, createBadge(entry.label, statusTone));
+
+  const rawRow = document.createElement("div");
+  rawRow.className = "wg-hash-row";
+  const rLbl = document.createElement("span");
+  rLbl.className = "wg-hash-row__label";
+  rLbl.textContent = "Contract event";
+  const rVal = document.createElement("code");
+  rVal.className = "wg-inline-code";
+  rVal.textContent = entry.rawName || entry.type;
+  rawRow.append(rLbl, rVal);
+
+  const blkRow = document.createElement("div");
+  blkRow.className = "wg-hash-row";
+  const bLbl = document.createElement("span");
+  bLbl.className = "wg-hash-row__label";
+  bLbl.textContent = "Block";
+  const bVal = document.createElement("span");
+  bVal.className = "wg-mono";
+  bVal.textContent = entry.blockNumber ? `#${entry.blockNumber.toLocaleString()}` : "Preflight (0 gas)";
+  blkRow.append(bLbl, bVal);
+
+  metaCard.append(statusRow, rawRow, blkRow);
+
+  const descP = document.createElement("p");
+  descP.className = "wg-card__desc";
+  descP.textContent = entry.summary;
+
+  body.append(descP, metaCard);
+
+  if (entry.txHash) {
+    const txLabel = document.createElement("span");
+    txLabel.className = "wg-overline";
+    txLabel.textContent = "Transaction hash";
+
+    const txBox = document.createElement("div");
+    txBox.className = "wg-code-box";
+    const copyBtn = createButton({
+      variant: "secondary",
+      icon: "copy",
+      ariaLabel: "Copy transaction hash",
+      onClick: () => copyText(entry.txHash, "Transaction hash"),
+    });
+    copyBtn.classList.add("wg-btn--icon", "wg-code-box__copy");
+    const pre = document.createElement("pre");
+    pre.className = "wg-code-pre";
+    pre.textContent = entry.txHash;
+    txBox.append(copyBtn, pre);
+    body.append(txLabel, txBox);
+
+    if (entry.explorerUrl) {
+      const link = document.createElement("a");
+      link.href = entry.explorerUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "wg-btn wg-btn--tertiary";
+      link.append(document.createTextNode("View on QDay Explorer"), createIcon("externalLink", 16));
+      body.appendChild(link);
+    }
+  }
+
+  if (entry.decodedArgs && Object.keys(entry.decodedArgs).length > 0) {
+    const argLabel = document.createElement("span");
+    argLabel.className = "wg-overline";
+    argLabel.textContent = "Decoded parameters";
+
+    const argBox = document.createElement("div");
+    argBox.className = "wg-code-box";
+    const argPre = document.createElement("pre");
+    argPre.className = "wg-code-pre";
+    renderSyntaxJson(argPre, entry.decodedArgs);
+    argBox.appendChild(argPre);
+    body.append(argLabel, argBox);
+  }
+
+  $("audit-drawer-backdrop").hidden = false;
+  $("btn-close-drawer").focus();
+}
+
+function closeAuditDrawer() {
+  $("audit-drawer-backdrop").hidden = true;
+  if (state.drawerTriggerEl?.isConnected) {
+    state.drawerTriggerEl.focus();
+  }
+  state.drawerTriggerEl = null;
 }
 
 function renderAuditTable(entries) {
-  const tbody = $("audit-tbody");
-  const filter = state.activeAuditFilter;
-  const filtered = filter === "all" ? entries : entries.filter((e) => e.type === filter);
+  $("audit-loading").hidden = true;
 
-  tbody.textContent = "";
-  if (filtered.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 4;
-    td.className = "empty-cell";
-    td.textContent = state.activeVaultAddress
-      ? "No matching events recorded on this vault yet."
-      : "Select a personal vault to stream isolated on-chain events.";
-    tr.append(td);
-    tbody.append(tr);
+  const filtered = getFilteredAuditEntries(entries);
+  const emptyEl = $("audit-empty");
+  const wrapEl = $("audit-table-wrap");
+  const pagEl = $("audit-pagination");
+  const tbody = $("audit-tbody");
+
+  if (!state.activeVaultAddress) {
+    wrapEl.hidden = true;
+    pagEl.hidden = true;
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "activity",
+        title: "No active personal vault selected",
+        description: "Audit logs are strictly isolated per vault. Connect your wallet and select or deploy a vault to stream events.",
+      })
+    );
+    emptyEl.hidden = false;
     return;
   }
 
-  for (const e of filtered) {
-    const tr = document.createElement("tr");
+  if (filtered.length === 0) {
+    wrapEl.hidden = true;
+    pagEl.hidden = true;
+    const isFiltered = state.activeAuditFilter !== "all" || state.auditSearchQuery.trim() !== "";
+    emptyEl.replaceChildren(
+      createEmptyState({
+        icon: "activity",
+        title: isFiltered ? "No matching events" : "No events recorded on this vault yet",
+        description: isFiltered
+          ? "Try clearing your search or widening the block range."
+          : "Deposit tUSD8, save session rules, or run a test in Agent Lab to see on-chain activity here.",
+        action: isFiltered
+          ? {
+              label: "Clear filters",
+              variant: "secondary",
+              onClick: () => {
+                state.activeAuditFilter = "all";
+                state.auditSearchQuery = "";
+                $("audit-search").value = "";
+                document.querySelectorAll(".wg-segmented__btn").forEach((b) =>
+                  b.classList.toggle("is-active", b.dataset.filter === "all")
+                );
+                renderAuditTable(state.audit?.getEntries() || []);
+              },
+            }
+          : {
+              label: "Open Agent Lab",
+              variant: "secondary",
+              onClick: () => switchView("agent"),
+            },
+      })
+    );
+    emptyEl.hidden = false;
+    return;
+  }
 
-    const th = document.createElement("th");
-    th.scope = "row";
-    const pill = document.createElement("span");
-    const pillClass =
-      e.severity === "success"
-        ? "pill-success"
-        : e.severity === "warning"
-          ? "pill-warning"
-          : e.severity === "danger"
-            ? "pill-danger"
-            : e.severity === "info"
-              ? "pill-info"
-              : "pill-subtle";
-    pill.className = `pill ${pillClass}`;
-    pill.textContent = e.label;
-    th.append(pill);
+  emptyEl.hidden = true;
+  wrapEl.hidden = false;
+  tbody.textContent = "";
+
+  const visible = filtered.slice(0, state.auditVisibleLimit);
+  for (const item of visible) {
+    const tr = document.createElement("tr");
+    tr.className = "is-clickable";
+    tr.tabIndex = 0;
+    tr.addEventListener("click", () => openAuditDrawer(item, tr));
+    tr.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openAuditDrawer(item, tr);
+      }
+    });
 
     const tdBlock = document.createElement("td");
     tdBlock.dataset.label = "Block";
-    tdBlock.className = "mono";
-    tdBlock.textContent = e.blockNumber ? `#${e.blockNumber.toLocaleString()}` : "eth_call";
+    tdBlock.className = "wg-mono wg-muted";
+    tdBlock.textContent = item.blockNumber ? `#${item.blockNumber.toLocaleString()}` : "Preflight";
+
+    const thEvent = document.createElement("th");
+    thEvent.scope = "row";
+    thEvent.dataset.label = "Event";
+    const evWrap = document.createElement("span");
+    evWrap.className = "wg-event-cell";
+    const ic = document.createElement("span");
+    ic.className = `wg-event-icon is-${item.severity || "info"}`;
+    ic.appendChild(createIcon(item.icon || "info", 18));
+    const lbl = document.createElement("span");
+    lbl.textContent = item.label;
+    evWrap.append(ic, lbl);
+    thEvent.appendChild(evWrap);
 
     const tdSummary = document.createElement("td");
     tdSummary.dataset.label = "Details";
-    tdSummary.textContent = e.summary;
+    tdSummary.textContent = item.summary;
 
     const tdTx = document.createElement("td");
-    tdTx.dataset.label = "Explorer";
-    if (e.txHash && e.explorerUrl) {
-      const a = document.createElement("a");
-      a.href = e.explorerUrl;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      a.className = "mono-link";
-      const span = document.createElement("span");
-      span.textContent = shortAddr(e.txHash);
-      a.append(span, createExternalArrowSvg());
-      tdTx.append(a);
-    } else {
-      tdTx.className = "muted";
-      tdTx.textContent = "Preflight (0 gas)";
-    }
-
-    tr.append(th, tdBlock, tdSummary, tdTx);
-    tbody.append(tr);
-  }
-}
-
-// ============================================================================
-// Transaction Execution Helpers & Handlers
-// ============================================================================
-
-async function withBusy(button, busyText, fn) {
-  const prevText = button.textContent;
-  button.disabled = true;
-  button.textContent = busyText;
-  try {
-    return await fn();
-  } catch (err) {
-    const decoded = decodeError(err);
-    showBanner("error", `${decoded.title}: ${decoded.detail}`);
-    throw err;
-  } finally {
-    button.disabled = false;
-    button.textContent = prevText;
-  }
-}
-
-async function handleDeployVault(initialModeNum, btn) {
-  await withBusy(btn, "Deploying Vault...", async () => {
-    const signer = await requireSigner();
-    const { factory } = getWriteContracts(signer, null);
-    if (!factory) {
-      throw new Error("WardGateVaultFactory is not deployed yet (run npm run deploy:v2).");
-    }
-
-    showBanner("info", "Confirm Smart Vault deployment (~62k gas EIP-1167 clone) in your wallet...");
-    const tx = await factory.createVault(Number(initialModeNum));
-    showBanner("info", "Deploying your isolated WardGate Smart Vault on QDay Aevum...", tx.hash);
-    const receipt = await tx.wait();
-
-    let createdAddr = null;
-    for (const log of receipt.logs) {
-      try {
-        const parsed = factory.interface.parseLog({ topics: log.topics, data: log.data });
-        if (parsed?.name === "VaultCreated") {
-          createdAddr = ethers.getAddress(parsed.args.vault);
-          break;
-        }
-      } catch {
-        // Ignore non-factory logs
-      }
-    }
-
-    if (createdAddr) {
-      state.activeVaultAddress = createdAddr;
-      state.selectedSessionKey = null;
-      if (state.siweAuthenticated) {
-        await apiFetch("/api/agents", {
-          method: "POST",
-          body: {
-            action: "register_vault",
-            vaultAddress: createdAddr,
-            txHash: receipt.hash,
-          },
-        }).catch(() => {});
-      }
-    }
-
-    showBanner(
-      "success",
-      `Personal Smart Vault deployed: ${shortAddr(createdAddr || "")}`,
-      receipt.hash
-    );
-    await refreshLiveState();
-    await state.audit.refresh();
-  });
-}
-
-async function handleResolveQuarantine(qId, approve, taskId, recipientAddr, btn) {
-  await withBusy(btn, approve ? "Approving..." : "Rejecting...", async () => {
-    const vaultAddr = requireActiveVaultAddress();
-    const signer = await requireSigner();
-    const { vault } = getWriteContracts(signer, vaultAddr);
-
-    const tx = approve ? await vault.approveQuarantined(qId) : await vault.rejectQuarantined(qId);
-    showBanner(
-      "info",
-      `${approve ? "Approving" : "Rejecting"} pending item #${qId} on QDay Aevum...`,
-      tx.hash
-    );
-    const receipt = await tx.wait();
-
-    if (state.siweAuthenticated) {
-      await apiFetch("/api/payments", {
-        method: "POST",
-        body: {
-          action: "record_resolution",
-          vaultAddress: vaultAddr,
-          qId,
-          status: approve ? "approved" : "rejected",
-          txHash: receipt.hash,
-        },
-      }).catch(() => {});
-    }
-
-    if (approve) {
-      const isTrustedTarget =
-        state.config.trustedMerchantAddress &&
-        recipientAddr?.toLowerCase() === state.config.trustedMerchantAddress.toLowerCase();
-      state.lastApprovedQuarantine = {
-        qId,
-        txHash: receipt.hash,
-        taskId,
-        vaultAddress: vaultAddr,
-        endpoint: isTrustedTarget ? "trusted" : "untrusted",
-      };
-      $("quarantine-unlock-box").hidden = false;
-      $("quarantine-unlock-detail").textContent =
-        `Pending item #${qId} settled in tx ${shortAddr(receipt.hash)}. Click Verify to present this receipt to the x402 endpoint.`;
-      showBanner("success", `Pending item #${qId} approved and settled on-chain.`, receipt.hash);
-    } else {
-      showBanner(
-        "warning",
-        `Pending item #${qId} rejected. Reserved tUSD8 and window budget unlocked.`,
-        receipt.hash
+    tdTx.dataset.label = "Transaction";
+    tdTx.className = "is-num";
+    if (item.txHash) {
+      tdTx.appendChild(
+        createAddressChip(item.txHash, {
+          explorerUrl: item.explorerUrl,
+          label: "transaction hash",
+          onCopy: () => showToast("info", "Transaction hash copied."),
+        })
       );
+    } else {
+      tdTx.className = "is-num wg-muted";
+      tdTx.textContent = "0 gas";
     }
 
-    await refreshLiveState();
-    await state.audit.refresh();
-  });
+    tr.append(tdBlock, thEvent, tdSummary, tdTx);
+    tbody.appendChild(tr);
+  }
+
+  pagEl.hidden = filtered.length <= state.auditVisibleLimit;
+}
+
+function exportAuditCsv() {
+  const rows = getFilteredAuditEntries(state.audit?.getEntries() || []);
+  if (rows.length === 0) {
+    showToast("info", "No audit events available to export.");
+    return;
+  }
+  const escapeCsv = (val) => `"${String(val ?? "").replaceAll('"', '""')}"`;
+  const lines = [
+    ["Block", "Event", "ContractEvent", "Details", "TransactionHash"].join(","),
+    ...rows.map((r) => [r.blockNumber || "", r.label, r.rawName || r.type, r.summary, r.txHash || ""].map(escapeCsv).join(",")),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `wardgate-audit-${Date.now()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("success", `Exported ${rows.length} audit events to CSV.`);
+}
+
+/* ==========================================================================
+   Intent Preview & Sybil-Hardened ERC-8004 v2 Reputation Inspection
+   ========================================================================== */
+function computeTaskId(raw) {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return null;
+  if (/^0x[0-9a-fA-F]{64}$/.test(trimmed)) return trimmed;
+  return ethers.id(trimmed);
+}
+
+async function updateIntentPreview() {
+  const rawTask = $("input-intent-task").value;
+  const recipient = $("input-intent-recipient").value.trim();
+  const amountStr = $("input-intent-amount").value.trim();
+  syncAddressTick("input-intent-recipient", "tick-intent-recipient");
+
+  const taskId = computeTaskId(rawTask);
+  $("preview-task-id-slot").replaceChildren(
+    createAddressChip(taskId || "—", {
+      label: "task ID",
+      onCopy: () => showToast("info", "Task ID copied."),
+    })
+  );
+
+  if (!taskId || !ethers.isAddress(recipient) || !amountStr || Number(amountStr) <= 0) {
+    $("preview-intent-hash-slot").replaceChildren(createAddressChip("—"));
+    $("preview-intent-status-slot").replaceChildren(createBadge("Enter valid inputs", "neutral"));
+    return null;
+  }
+
+  const amountUnits = ethers.parseUnits(amountStr, 6);
+  const intentHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["bytes32", "address", "uint256"],
+      [taskId, ethers.getAddress(recipient), amountUnits]
+    )
+  );
+  $("preview-intent-hash-slot").replaceChildren(
+    createAddressChip(intentHash, {
+      label: "intent hash",
+      onCopy: () => showToast("info", "Intent hash copied."),
+    })
+  );
+
+  const { vault } = getReadContracts();
+  if (!vault) {
+    $("preview-intent-status-slot").replaceChildren(createBadge("Select vault first", "neutral"));
+    return { taskId, recipient: ethers.getAddress(recipient), amountUnits, intentHash };
+  }
+
+  try {
+    const isApproved = await vault.approvedIntents(intentHash);
+    $("preview-intent-status-slot").replaceChildren(
+      createBadge(isApproved ? "Approved" : "Not approved", isApproved ? "success" : "neutral")
+    );
+  } catch {
+    $("preview-intent-status-slot").replaceChildren(createBadge("Unavailable", "neutral"));
+  }
+
+  return { taskId, recipient: ethers.getAddress(recipient), amountUnits, intentHash };
 }
 
 async function inspectReputation(address) {
   if (!ethers.isAddress(address)) {
-    throw new Error("Provide a valid 42-character 0x address.");
+    throw new Error("Enter a valid 42-character EVM address.");
   }
   const checksumAddr = ethers.getAddress(address);
   const { vault, registry } = getReadContracts();
@@ -1696,290 +2848,358 @@ async function inspectReputation(address) {
     denylisted: Boolean(denylisted),
   };
 
+  let effectiveScore = 0;
+  const floor = state.policyMinScore || 70;
+
   if (isV2RegistryAvailable()) {
     const evalData = await registry.evaluateTrust(checksumAddr);
+    effectiveScore = Number(evalData.effectiveScore);
     const tierNum = Number(evalData.tier);
     $("rep-tier").textContent = !evalData.registered
       ? "Unregistered"
       : tierNum === 2
-        ? "Attested Verified"
-        : "Unattested (Capped <= 65)";
-    $("rep-score").textContent = `${evalData.effectiveScore} / 100`;
+        ? "Attested verified"
+        : "Unattested (capped ≤ 65)";
     $("rep-breakdown").textContent = evalData.registered
       ? `${evalData.attested ? evalData.attestedScore : "None"} / ${evalData.bayesianCommunityScore} (${evalData.activeVoterCount} votes)`
       : "—";
     $("rep-payers").textContent = String(evalData.uniqueVerifiedPayers);
-    $("rep-volume").textContent = fmtUsd(evalData.settledVolumeUnits);
+    $("rep-volume").textContent = fmtUsdSummary(evalData.settledVolumeUnits);
     $("rep-uri").textContent = evalData.agentURI || "—";
   } else {
     const [registered, score] = await Promise.all([
       registry.isRegistered(checksumAddr),
       registry.getReputationScore(checksumAddr),
     ]);
-    $("rep-tier").textContent = registered ? "Legacy V1 Registered" : "Unregistered";
-    $("rep-score").textContent = `${score} / 100`;
-    $("rep-breakdown").textContent = "V1 Registry";
+    effectiveScore = Number(score);
+    $("rep-tier").textContent = registered ? "Legacy V1 registered" : "Unregistered";
+    $("rep-breakdown").textContent = "V1 registry";
     $("rep-payers").textContent = "—";
     $("rep-volume").textContent = "—";
     $("rep-uri").textContent = "—";
   }
 
-  $("rep-vault-rule").textContent = denylisted
-    ? "Denylisted (Blocked)"
-    : allowlisted
-      ? "Allowlisted (Trusted)"
-      : "Default Policy";
+  $("rep-score").textContent = String(effectiveScore);
+  $("rep-score-floor").textContent = `of 100 · policy minimum ${floor}`;
+  renderScoreGauge($("rep-gauge-slot"), effectiveScore, floor);
 
-  $("btn-allowlist-toggle").textContent = allowlisted
-    ? "Remove from Allowlist"
-    : "Allowlist on My Vault";
-  $("btn-denylist-toggle").textContent = denylisted
-    ? "Remove from Denylist"
-    : "Denylist on My Vault";
+  const verdictLabel = denylisted
+    ? "Blocked (denylisted)"
+    : allowlisted
+      ? "Trusted (allowlisted)"
+      : effectiveScore >= floor
+        ? "Settles in Auto mode"
+        : "Held for review";
+  const verdictTone = denylisted
+    ? "danger"
+    : allowlisted || effectiveScore >= floor
+      ? "success"
+      : "warning";
+  $("rep-verdict-slot").replaceChildren(createBadge(verdictLabel, verdictTone));
+
+  $("rep-vault-rule").textContent = denylisted
+    ? "Denylisted (blocked)"
+    : allowlisted
+      ? "Allowlisted (trusted)"
+      : "Default policy";
+
+  $("btn-allowlist-toggle").textContent = allowlisted ? "Remove from allowlist" : "Allowlist on my vault";
+  $("btn-denylist-toggle").textContent = denylisted ? "Remove from denylist" : "Denylist on my vault";
 }
 
-function setTraceOutput(tone, heading, detail, payloadObj, txHash = null) {
-  const box = $("agent-trace-summary");
-  box.className = `trace-summary${tone ? ` is-${tone}` : ""}`;
-  box.textContent = "";
+/* ==========================================================================
+   Documentation Contracts Table & Callouts
+   ========================================================================== */
+function populateDocsContent(cfg) {
+  $("mcp-server-url-inline").textContent = `${window.location.origin}/api/mcp`;
 
-  const strong = document.createElement("strong");
-  strong.textContent = heading;
-  const p = document.createElement("p");
-  p.className = "muted";
-  p.textContent = detail;
-  box.append(strong, p);
+  const fmtPrice = (val) => `${Number(val).toFixed(2)} tUSD8`;
+  if (cfg.pricing?.trustedFormatted) {
+    $("trusted-price-label").textContent = fmtPrice(cfg.pricing.trustedFormatted);
+    $("inject-price-label").textContent = fmtPrice(cfg.pricing.trustedFormatted);
+  }
+  if (cfg.pricing?.untrustedFormatted) {
+    $("untrusted-price-label").textContent = fmtPrice(cfg.pricing.untrustedFormatted);
+  }
 
-  $("agent-trace-json").textContent = JSON.stringify(payloadObj, null, 2);
+  const rows = [
+    {
+      name: "WardGateVaultFactory",
+      purpose: "On-chain production: deploys isolated EIP-1167 smart vaults per user",
+      addr: cfg.vaultFactoryAddress,
+    },
+    {
+      name: "ERC8004RegistryV2",
+      purpose: "On-chain production: Sybil-hardened identity, attestations & verified feedback",
+      addr: cfg.registryV2Address || cfg.registryAddress,
+    },
+    {
+      name: "tUSD8 Stablecoin",
+      purpose: "On-chain production: official 6-decimal ERC-20 + EIP-2612 Permit token",
+      addr: cfg.tusd8Address,
+    },
+    {
+      name: "Multicall3",
+      purpose: "On-chain production: batches multi-user vault reads into 1 RPC roundtrip",
+      addr: cfg.multicall3Address,
+    },
+    {
+      name: "Testbed Oracle (/api/x402/trusted)",
+      purpose: "Sandbox reference only: attested merchant endpoint for x402 v2 testing",
+      addr: cfg.trustedMerchantAddress,
+    },
+    {
+      name: "Testbed Untrusted (/api/x402/untrusted)",
+      purpose: "Sandbox reference only: unattested endpoint (capped ≤ 65/100)",
+      addr: cfg.untrustedMerchantAddress,
+    },
+  ];
 
-  const link = $("trace-explorer-link");
-  if (txHash && state.config?.explorerUrl) {
-    link.href = explorerTx(txHash);
-    link.textContent = "";
-    const span = document.createElement("span");
-    span.textContent = `Explorer Tx ${shortAddr(txHash)}`;
-    link.append(span, createExternalArrowSvg());
-    link.hidden = false;
-  } else {
-    link.hidden = true;
+  const tbody = $("doc-contracts-tbody");
+  tbody.textContent = "";
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.dataset.label = "Component";
+    th.textContent = r.name;
+
+    const tdPurpose = document.createElement("td");
+    tdPurpose.dataset.label = "Scope & purpose";
+    tdPurpose.textContent = r.purpose;
+
+    const tdAddr = document.createElement("td");
+    tdAddr.dataset.label = "Address";
+    const valid = Boolean(r.addr && ethers.isAddress(r.addr));
+    tdAddr.appendChild(
+      createAddressChip(valid ? r.addr : "Pending deploy:v2", {
+        explorerUrl: valid ? explorerAddress(r.addr) : null,
+        label: `${r.name} address`,
+        onCopy: () => showToast("info", `${r.name} address copied.`),
+      })
+    );
+
+    tr.append(th, tdPurpose, tdAddr);
+    tbody.appendChild(tr);
+  }
+
+  $("doc-escrow-callout").replaceChildren(
+    createCallout({
+      tone: "warning",
+      title: "Solvency isolation & budget safety",
+      body: "Available balance excludes funds reserved for Pending Approvals, and window caps reserve budget immediately on quarantine entry—refunding it if rejected.",
+    })
+  );
+
+  $("doc-killswitch-callout").replaceChildren(
+    createCallout({
+      tone: "danger",
+      title: "Dual-layer emergency revocation",
+      body: "Revoke individual MCP bearer tokens off-chain in under 50ms, or call emergencyRevokeAll() on your smart vault to disable every agent session key on-chain in one transaction.",
+    })
+  );
+}
+
+/* ==========================================================================
+   Vault Deployment & Kill-Switch Modal Handlers
+   ========================================================================== */
+async function handleDeployVault(initialModeNum, btn) {
+  setButtonLoading(btn, true);
+  try {
+    const signer = await requireSigner();
+    const { factory } = getWriteContracts(signer, null);
+    if (!factory) {
+      throw new Error("WardGateVaultFactory is not deployed yet (run npm run deploy:v2).");
+    }
+
+    showToast("info", "Confirm smart vault deployment (~62k gas EIP-1167 clone) in your wallet…");
+    const tx = await factory.createVault(Number(initialModeNum));
+    showToast("info", "Deploying your isolated WardGate smart vault on QDay Aevum…", tx.hash);
+    const receipt = await tx.wait();
+
+    let createdAddr = null;
+    for (const log of receipt.logs) {
+      try {
+        const parsed = factory.interface.parseLog({ topics: log.topics, data: log.data });
+        if (parsed?.name === "VaultCreated") {
+          createdAddr = ethers.getAddress(parsed.args.vault);
+          break;
+        }
+      } catch {}
+    }
+
+    if (createdAddr) {
+      state.activeVaultAddress = createdAddr;
+      state.selectedSessionKey = null;
+      if (isSiweMatchingWallet()) {
+        await apiFetch("/api/agents", {
+          method: "POST",
+          body: {
+            action: "register_vault",
+            vaultAddress: createdAddr,
+            txHash: receipt.hash,
+          },
+        }).catch(() => {});
+      }
+    }
+
+    showToast("success", `Personal smart vault deployed: ${shortHash(createdAddr || "")}`, receipt.hash);
+    await refreshLiveState();
+    await state.audit?.refresh();
+  } catch (err) {
+    const decoded = decodeError(err);
+    showToast("error", decoded.detail, null, decoded.title);
+  } finally {
+    setButtonLoading(btn, false);
   }
 }
 
-async function runSandboxFlow(payload, btn) {
-  const mcpToken = $("input-sandbox-mcp-token").value.trim();
-  if (!mcpToken.startsWith("wg_mcp_")) {
-    showBanner(
-      "warning",
-      "Pair an MCP agent in the AI Agents & MCP tab (or paste its wg_mcp_... token) to run live Sandbox calls."
-    );
-    setTraceOutput(
-      "warning",
-      "MCP Agent Bearer Token Required",
-      "Authorize a scoped MCP agent in the AI Agents & MCP tab, then paste its wg_mcp_... token above.",
-      { hint: "Open the AI Agents & MCP tab -> click Authorize On-Chain & Generate MCP Config" }
-    );
+function openKillSwitchModal() {
+  closeAllPopovers();
+  if (!state.activeVaultAddress) {
+    showToast("warning", "Create or select a personal smart vault first.");
     return;
   }
 
-  await withBusy(btn, "Executing...", async () => {
-    setTraceOutput("info", "Executing Live Sandbox Flow...", "Contacting /api/agent/execute on QDay Aevum (44005)...", {
-      mode: payload.mode,
-      vaultAddress: state.activeVaultAddress,
-    });
+  $("kill-switch-callout-slot").replaceChildren(
+    createCallout({
+      tone: "danger",
+      title: "This immediately halts all autonomous payments on your vault",
+      body: "Broadcasts emergencyRevokeAll() on QDay Aevum (Chain 44005), disabling every active agent session key until you authorize a new session.",
+    })
+  );
 
-    const { json } = await apiFetch("/api/agent/execute", {
-      method: "POST",
-      body: {
-        ...payload,
-        mcpToken,
-        vaultAddress: state.activeVaultAddress,
-      },
-    });
+  $("dialog-vault-chip-slot").replaceChildren(
+    createAddressChip(state.activeVaultAddress, {
+      explorerUrl: explorerAddress(state.activeVaultAddress),
+      label: "active vault",
+      onCopy: () => showToast("info", "Active vault address copied."),
+    })
+  );
 
-    if (json.outcome === "executed") {
-      setTraceOutput(
-        "success",
-        "Payment Settled & x402 Resource Unlocked (HTTP 200)",
-        `Settled on QDay Aevum in block #${json.blockNumber ?? "—"}.`,
-        json,
-        json.txHash
-      );
-      showBanner("success", "x402 settlement confirmed and resource unlocked.", json.txHash);
-    } else if (json.outcome === "quarantined") {
-      setTraceOutput(
-        "warning",
-        `Held in Pending Approvals (#${json.quarantine?.qId ?? "?"} · ${json.quarantine?.reason ?? "Hold"})`,
-        "No tUSD8 left your vault. Review and Approve or Reject in the Pending Approvals tab.",
-        json,
-        json.txHash
-      );
-      showBanner(
-        "warning",
-        `Payment held in Pending Approvals (#${json.quarantine?.qId ?? "?"}).`,
-        json.txHash
-      );
-    } else if (json.outcome === "reverted" || !json.ok) {
-      const errInfo = json.error || {
-        code: "FIREWALL_BLOCKED",
-        title: "Firewall Rejected Request",
-        detail: "Blocked deterministically before execution.",
-      };
-      setTraceOutput(
-        "danger",
-        `Blocked at Zero-Gas Preflight: ${errInfo.title || errInfo.code}`,
-        errInfo.detail || "Transaction rejected by WardGateVaultV2 rules.",
-        json,
-        json.txHash
-      );
-      state.audit.recordRevertTelemetry({
-        code: errInfo.code || "REVERT",
-        title: errInfo.title || "Firewall Rejection",
-        detail: errInfo.detail || "Blocked at preflight",
-        txHash: json.txHash || null,
-      });
-      showBanner("error", `${errInfo.title || "Blocked"}: ${errInfo.detail || ""}`);
-    }
+  $("input-revoke-confirm").value = "";
+  $("btn-confirm-revoke").disabled = true;
+  openAccessibleModal($("kill-switch-dialog"));
+}
 
-    await refreshLiveState();
-    await state.audit.refresh();
+/* ==========================================================================
+   Event Wiring
+   ========================================================================== */
+function wireEvents() {
+  // Navigation (sidebar + bottom bar + brand link)
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
-}
-
-// ============================================================================
-// Navigation, Documentation Table & Event Bindings
-// ============================================================================
-
-function initTabs() {
-  const tabs = document.querySelectorAll(".nav-tab");
-  const panels = {
-    vault: $("view-vault"),
-    policy: $("view-policy"),
-    quarantine: $("view-quarantine"),
-    mcp: $("view-mcp"),
-    audit: $("view-audit"),
-    docs: $("view-docs"),
-  };
-
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const target = tab.dataset.view;
-      tabs.forEach((t) => {
-        const active = t === tab;
-        t.classList.toggle("is-active", active);
-        if (active) t.setAttribute("aria-current", "page");
-        else t.removeAttribute("aria-current");
-      });
-      Object.entries(panels).forEach(([key, panel]) => {
-        if (panel) panel.hidden = key !== target;
-      });
-    });
+  $("brand-home-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    switchView("agent");
   });
-}
+  $("btn-lab-open-mcp").addEventListener("click", () => switchView("mcp"));
 
-function populateDocsMetadata(cfg) {
-  $("mcp-server-url-inline").textContent = `${window.location.origin}/api/mcp`;
-  if (cfg.pricing?.trustedFormatted) {
-    $("trusted-price-label").textContent = `${cfg.pricing.trustedFormatted} tUSD8`;
-  }
-  if (cfg.pricing?.untrustedFormatted) {
-    $("untrusted-price-label").textContent = `${cfg.pricing.untrustedFormatted} tUSD8`;
-  }
+  // Vault & Policy internal tabs
+  document.querySelectorAll("[data-policy-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchPolicyTab(btn.dataset.policyTab));
+  });
 
-  const bindDocRow = (suffix, addr, label) => {
-    const codeEl = $(`doc-addr-${suffix}`);
-    const linkEl = $(`doc-link-${suffix}`);
-    const copyBtn = $(`btn-copy-${suffix}`);
-    const valid = Boolean(addr && ethers.isAddress(addr));
+  // Session alert banner shortcut
+  $("btn-configure-new-session").addEventListener("click", () => {
+    switchView("policy");
+    switchPolicyTab("session");
+  });
 
-    if (codeEl) {
-      codeEl.textContent = valid ? addr : "Pending deploy:v2";
-    }
-    if (linkEl) {
-      if (valid) {
-        linkEl.href = explorerAddress(addr);
-        linkEl.textContent = "";
-        const span = document.createElement("span");
-        span.textContent = "Explorer";
-        linkEl.append(span, createExternalArrowSvg());
-        linkEl.hidden = false;
-      } else {
-        linkEl.hidden = true;
-      }
-    }
-    if (copyBtn) {
-      copyBtn.disabled = !valid;
-      copyBtn.addEventListener("click", () => copyText(addr, label));
-    }
-  };
+  // Theme controls
+  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => applyThemePreference(btn.dataset.themeChoice));
+  });
+  $("btn-theme-toggle").addEventListener("click", cycleTheme);
+  $("btn-mobile-theme").addEventListener("click", cycleTheme);
+  $("btn-dropdown-theme").addEventListener("click", () => {
+    cycleTheme();
+    closeAllPopovers();
+  });
 
-  bindDocRow("factory", cfg.vaultFactoryAddress, "WardGateVaultFactory");
-  bindDocRow("registry", cfg.registryV2Address || cfg.registryAddress, "ERC8004RegistryV2");
-  bindDocRow("tusd8", cfg.tusd8Address, "tUSD8 Address");
-  bindDocRow("multicall", cfg.multicall3Address, "Multicall3 Address");
-  bindDocRow("trusted", cfg.trustedMerchantAddress, "Testbed Oracle Address");
-  bindDocRow("untrusted", cfg.untrustedMerchantAddress, "Testbed Untrusted Address");
-}
+  // Topbar network popover + manual refresh
+  $("btn-net-status").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("net-popover");
+    const open = !pop.hidden;
+    closeAllPopovers();
+    pop.hidden = open;
+    $("btn-net-status").setAttribute("aria-expanded", String(!open));
+  });
 
-function bindEvents() {
-  // Topbar & Wallet Lifecycle
-  const handleConnect = async () => {
+  $("btn-refresh-all").addEventListener("click", async () => {
+    const btn = $("btn-refresh-all");
+    setButtonLoading(btn, true);
     try {
-      const ws = await state.wallet.connect();
-      if (ws?.connected) {
-        showBanner("success", `Wallet connected on QDay Aevum (44005): ${shortAddr(ws.account)}`);
-      }
       await refreshLiveState();
-    } catch (err) {
-      showBanner("error", err.message || "Wallet connection failed.");
+      if (state.audit) await state.audit.refresh();
+      closeAllPopovers();
+      showToast("info", "On-chain balances and telemetry refreshed.");
+    } finally {
+      setButtonLoading(btn, false);
     }
-  };
-
-  $("btn-connect").addEventListener("click", handleConnect);
-  $("btn-hero-connect").addEventListener("click", handleConnect);
-
-  $("btn-wallet-account").addEventListener("click", () => {
-    $("wallet-account-dialog")?.showModal();
   });
 
-  $("btn-modal-copy-addr").addEventListener("click", () => {
-    copyText(state.walletState?.account, "Wallet address");
+  // Wallet connect modal / dropdown / switch / disconnect
+  $("btn-connect").addEventListener("click", () => openWalletConnectModal());
+  $("btn-hero-connect").addEventListener("click", () => openWalletConnectModal());
+  $("btn-switch-wallet").addEventListener("click", () => openWalletConnectModal());
+
+  $("wallet-connect-dialog").addEventListener("close", () => {
+    if (state.walletConnectPromise) {
+      const pending = state.walletConnectPromise;
+      state.walletConnectPromise = null;
+      pending.reject(Object.assign(new Error("Wallet connection cancelled."), { code: 4001 }));
+    }
   });
 
-  const handleDisconnect = async () => {
-    try {
-      const dialog = $("wallet-account-dialog");
-      if (dialog?.open) dialog.close();
-      await logoutSiwe();
-      await state.wallet.disconnect();
-      showBanner("info", "Wallet disconnected from WardGate.");
-      await refreshLiveState();
-    } catch (err) {
-      showBanner("error", err.message || "Failed to disconnect wallet.");
-    }
-  };
-
-  $("btn-disconnect").addEventListener("click", handleDisconnect);
-  $("btn-modal-disconnect").addEventListener("click", handleDisconnect);
+  $("btn-wallet-chip").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const dd = $("wallet-dropdown");
+    const open = !dd.hidden;
+    closeAllPopovers();
+    dd.hidden = open;
+    $("btn-wallet-chip").setAttribute("aria-expanded", String(!open));
+  });
 
   $("btn-switch-net").addEventListener("click", async () => {
+    closeAllPopovers();
     try {
       await state.wallet.switchNetwork();
-      showBanner("success", "Switched wallet network to QDay Aevum Testnet (44005).");
       await refreshLiveState();
+      showToast("success", "Switched wallet to QDay Aevum Testnet (Chain 44005).");
     } catch (err) {
-      showBanner("error", err.message || "Network switch rejected.");
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
     }
   });
 
-  $("btn-refresh-all").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Refreshing...", async () => {
-      await refreshLiveState();
-      await state.audit.refresh();
-      showBanner("info", "Synchronized live QDay Aevum state.");
-    });
+  $("btn-disconnect").addEventListener("click", async () => {
+    closeAllPopovers();
+    await logoutSiwe();
+    await state.wallet.disconnect();
+    await refreshLiveState();
+    showToast("info", "Wallet disconnected.");
   });
 
-  // Personal Vault Onboarding & Vault Selector
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".wg-net-wrap, .wg-wallet-wrap, .wg-menu-wrap, .wg-menu-popover")) {
+      closeAllPopovers();
+    }
+  });
+
+  window.addEventListener("scroll", closeMenuPopovers, true);
+  window.addEventListener("resize", closeMenuPopovers);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeAllPopovers();
+      if (!$("audit-drawer-backdrop").hidden) closeAuditDrawer();
+    }
+  });
+
+  // Personal Smart Vault Onboarding, Selector & SIWE Auth
   $("btn-create-vault").addEventListener("click", (e) => {
     const initialMode = Number($("select-initial-mode").value || 0);
     handleDeployVault(initialMode, e.currentTarget);
@@ -1994,51 +3214,95 @@ function bindEvents() {
     if (ethers.isAddress(nextVault)) {
       state.activeVaultAddress = ethers.getAddress(nextVault);
       state.selectedSessionKey = null;
+      state.quarantineLoadedOnce = false;
       $("link-active-vault-explorer").href = explorerAddress(state.activeVaultAddress);
-      $("dialog-vault-addr").textContent = shortAddr(state.activeVaultAddress);
-      state.audit.setVaultAddress(state.activeVaultAddress);
+      state.audit?.setVaultAddress(state.activeVaultAddress);
       await refreshLiveState();
     }
   });
 
   $("btn-copy-active-vault").addEventListener("click", () => {
-    copyText(state.activeVaultAddress, "Active Smart Vault address");
+    copyText(state.activeVaultAddress, "Active smart vault address");
   });
 
   $("btn-siwe-signin").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Signing...", async () => {
-      const account = state.walletState?.account;
-      const isSignedIn =
-        state.siweAuthenticated &&
-        account &&
-        state.siweAddress?.toLowerCase() === account.toLowerCase();
-
-      if (isSignedIn) {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (isSiweMatchingWallet()) {
         await logoutSiwe();
-        showBanner("info", "Signed out of MCP Cloud Sync.");
+        showToast("info", "Signed out of MCP cloud sync.");
       } else {
         await ensureSiweAuthenticated();
-        showBanner("success", "Signed in via gasless EIP-4361 SIWE.");
+        showToast("success", "Signed in via gasless EIP-4361 SIWE.");
         await refreshLiveState();
+      }
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  // Agent Lab Scenarios
+  $("btn-run-trusted").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "trusted_x402" }, e.currentTarget)
+  );
+  $("btn-run-untrusted").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "untrusted_x402" }, e.currentTarget)
+  );
+  $("btn-toggle-inject").addEventListener("click", () => {
+    const box = $("inject-expand");
+    const expanded = box.hidden;
+    box.hidden = !expanded;
+    $("btn-toggle-inject").setAttribute("aria-expanded", String(expanded));
+  });
+  $("btn-run-inject-amount").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "prompt_injection", attackType: "inflate_amount" }, e.currentTarget)
+  );
+  $("btn-run-inject-recipient").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "prompt_injection", attackType: "hijack_recipient" }, e.currentTarget)
+  );
+  $("btn-run-velocity").addEventListener("click", (e) =>
+    runSandboxFlow({ mode: "velocity_test" }, e.currentTarget)
+  );
+  $("btn-clear-trace").addEventListener("click", renderInspectionEmpty);
+  $("btn-copy-trace-json").addEventListener("click", () =>
+    copyText(JSON.stringify(state.lastTracePayload || {}, null, 2), "Raw trace JSON")
+  );
+
+  // Paste buttons on address fields
+  document.querySelectorAll("[data-paste-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        const target = $(btn.dataset.pasteTarget);
+        if (target && text) {
+          target.value = text;
+          target.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } catch {
+        showToast("warning", "Clipboard paste unavailable. Paste manually into the field.");
       }
     });
   });
 
-  // View 1: Deposit (with EIP-2612 Permit) & Withdraw
+  // Deposit Form (1-step EIP-2612 Permit or 2-step Approve + Deposit)
   $("form-deposit").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.currentTarget.checkValidity()) return;
-    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
-
-    await withBusy(submitBtn, "Depositing...", async () => {
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-submit-deposit");
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
       const rawAmt = $("input-deposit-amount").value.trim();
       const amountUnits = ethers.parseUnits(rawAmt, 6);
-      if (amountUnits <= 0n) throw new Error("Amount must be greater than 0.");
+      if (amountUnits <= 0n) throw new Error("Amount must be greater than zero.");
 
       const signer = await requireSigner();
       const ownerAddr = await signer.getAddress();
-      const { vault, tusd8 } = getWriteContracts(signer, vaultAddr);
+      const { tusd8, vault } = getWriteContracts(signer, vaultAddr);
       const usePermit = $("input-use-permit").checked;
 
       if (usePermit) {
@@ -2049,7 +3313,7 @@ function bindEvents() {
           signer.provider.getNetwork(),
         ]);
 
-        showBanner("info", "Sign gasless EIP-2612 tUSD8 Permit in your wallet...");
+        showToast("info", "Sign gasless EIP-2612 tUSD8 Permit in your wallet…");
         const sigRaw = await signer.signTypedData(
           {
             name: tokenName,
@@ -2076,113 +3340,94 @@ function bindEvents() {
         );
         const sig = ethers.Signature.from(sigRaw);
         const tx = await vault.depositWithPermit(amountUnits, deadline, sig.v, sig.r, sig.s);
-        showBanner("info", "Broadcasting 1-step depositWithPermit(...)...", tx.hash);
+        showToast("info", "Broadcasting 1-step depositWithPermit…", tx.hash);
         const receipt = await tx.wait();
-        showBanner("success", `Deposited ${rawAmt} tUSD8 into your Smart Vault.`, receipt.hash);
+        showToast("success", `Deposited ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       } else {
-        const currentAllowance = await tusd8.allowance(ownerAddr, vaultAddr);
-        if (currentAllowance < amountUnits) {
-          const approveTx = await tusd8.approve(vaultAddr, amountUnits);
-          showBanner("info", "Approving tUSD8 allowance (1/2)...", approveTx.hash);
-          await approveTx.wait();
+        const allowance = await tusd8.allowance(ownerAddr, vaultAddr);
+        if (allowance < amountUnits) {
+          showToast("info", `Approve ${fmtUsdDetail(amountUnits)} token allowance in your wallet…`);
+          const appTx = await tusd8.approve(vaultAddr, amountUnits);
+          await appTx.wait();
         }
-        const depTx = await vault.deposit(amountUnits);
-        showBanner("info", "Depositing tUSD8 into your Smart Vault (2/2)...", depTx.hash);
-        const receipt = await depTx.wait();
-        showBanner("success", `Deposited ${rawAmt} tUSD8 into your Smart Vault.`, receipt.hash);
+        showToast("info", `Depositing ${fmtUsdDetail(amountUnits)} into your smart vault…`);
+        const tx = await vault.deposit(amountUnits);
+        const receipt = await tx.wait();
+        showToast("success", `Deposited ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       }
 
       $("input-deposit-amount").value = "";
       await refreshLiveState();
-      await state.audit.refresh();
-    });
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
+  // Withdraw Form
   $("form-withdraw").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.currentTarget.checkValidity()) return;
-    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
-
-    await withBusy(submitBtn, "Withdrawing...", async () => {
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-submit-withdraw");
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
-      const rawAmt = $("input-withdraw-amount").value.trim();
-      const amountUnits = ethers.parseUnits(rawAmt, 6);
-      if (amountUnits <= 0n) throw new Error("Amount must be greater than 0.");
-
+      const amountUnits = ethers.parseUnits($("input-withdraw-amount").value.trim(), 6);
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
+
+      showToast("info", `Withdrawing ${fmtUsdDetail(amountUnits)} to your wallet…`);
       const tx = await vault.withdraw(amountUnits);
-      showBanner("info", "Withdrawing unreserved tUSD8 to your wallet...", tx.hash);
       const receipt = await tx.wait();
-
+      showToast("success", `Withdrew ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       $("input-withdraw-amount").value = "";
-      showBanner("success", `Withdrew ${rawAmt} tUSD8 to your wallet.`, receipt.hash);
       await refreshLiveState();
-      await state.audit.refresh();
-    });
-  });
-
-  // Payment Mode Switching
-  const switchVaultMode = async (newMode, btn) => {
-    await withBusy(btn, "Updating Mode...", async () => {
-      const vaultAddr = requireActiveVaultAddress();
-      const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer, vaultAddr);
-      const tx = await vault.setPaymentMode(newMode);
-      showBanner("info", "Updating vault payment mode on QDay Aevum...", tx.hash);
-      const receipt = await tx.wait();
-      showBanner(
-        "success",
-        `Vault switched to ${newMode === 1 ? "Manual Approval Mode" : "Automatic Payment Mode"}.`,
-        receipt.hash
-      );
-      await refreshLiveState();
-      await state.audit.refresh();
-    });
-  };
-
-  $("btn-set-mode-auto").addEventListener("click", (e) => switchVaultMode(0, e.currentTarget));
-  $("btn-set-mode-manual").addEventListener("click", (e) => switchVaultMode(1, e.currentTarget));
-
-  // Emergency Global Kill-Switch Dialog
-  const killDialog = $("kill-switch-dialog");
-  $("btn-open-kill-switch").addEventListener("click", () => {
-    if (!state.activeVaultAddress) {
-      showBanner("warning", "Create or select a Smart Vault first.");
-      return;
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
     }
-    $("dialog-vault-addr").textContent = shortAddr(state.activeVaultAddress);
-    killDialog.showModal();
   });
 
-  killDialog.addEventListener("close", async () => {
-    if (killDialog.returnValue !== "confirm") return;
-    killDialog.returnValue = "";
+  // Vault Payment Mode Switching
+  const switchVaultMode = async (newMode, btn) => {
+    setButtonLoading(btn, true);
     try {
       const vaultAddr = requireActiveVaultAddress();
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
-      const tx = await vault.emergencyRevokeAll();
-      showBanner("info", "Broadcasting emergencyRevokeAll()...", tx.hash);
+      const tx = await vault.setPaymentMode(newMode);
+      showToast("info", "Updating vault payment mode on QDay Aevum…", tx.hash);
       const receipt = await tx.wait();
-      showBanner("warning", "All active agent session keys revoked on your vault.", receipt.hash);
+      showToast(
+        "success",
+        `Switched vault to ${newMode === 1 ? "Manual approval mode" : "Automatic payment mode"}.`,
+        receipt.hash
+      );
       await refreshLiveState();
-      await state.audit.refresh();
+      await state.audit?.refresh();
     } catch (err) {
       const decoded = decodeError(err);
-      showBanner("error", `${decoded.title}: ${decoded.detail}`);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
     }
-  });
+  };
+  $("btn-set-mode-auto").addEventListener("click", (e) => switchVaultMode(0, e.currentTarget));
+  $("btn-set-mode-manual").addEventListener("click", (e) => switchVaultMode(1, e.currentTarget));
 
-  // View 2: Spending Limits & Session Rules
+  // Session Policy Form (V2 Multi-Window Rules)
   $("btn-generate-session-key").addEventListener("click", () => {
     const fresh = ethers.Wallet.createRandom();
     $("input-session-key").value = fresh.address;
     $("select-existing-session").value = "";
-    showBanner(
-      "info",
-      `Generated fresh address ${shortAddr(fresh.address)}. Use the AI Agents & MCP tab for full 1-click MCP token pairing.`
-    );
+    syncAddressTick("input-session-key", "tick-session-key");
+    showToast("info", `Generated fresh address ${shortHash(fresh.address)}. Use AI Agents & MCP for 1-click token pairing.`);
   });
 
   $("select-existing-session").addEventListener("change", async (e) => {
@@ -2195,16 +3440,31 @@ function bindEvents() {
     await refreshLiveState();
   });
 
+  [
+    "input-session-key",
+    "input-max-per-tx",
+    "input-auto-approve-max",
+    "input-daily-cap",
+    "input-weekly-cap",
+    "input-monthly-cap",
+    "input-cooldown",
+    "input-min-rep",
+    "input-expiry-days",
+  ].forEach((id) => {
+    $(id).addEventListener("input", () => {
+      if (id === "input-session-key") syncAddressTick("input-session-key", "tick-session-key");
+      updatePolicyPreview();
+    });
+  });
+
   $("form-session-policy").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.currentTarget.checkValidity()) return;
-    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
-
-    await withBusy(submitBtn, "Saving Rules...", async () => {
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-save-policy");
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
-      const sessionKey = $("input-session-key").value.trim();
-      if (!ethers.isAddress(sessionKey)) throw new Error("Invalid session key address.");
-
+      const sessionKey = ethers.getAddress($("input-session-key").value.trim());
       const maxPerTx = ethers.parseUnits($("input-max-per-tx").value.trim(), 6);
       const autoApproveMaxTx = ethers.parseUnits($("input-auto-approve-max").value.trim(), 6);
       const dailyCap = ethers.parseUnits($("input-daily-cap").value.trim() || "0", 6);
@@ -2216,13 +3476,14 @@ function bindEvents() {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + days * 86400);
 
       if (autoApproveMaxTx > maxPerTx) {
-        throw new Error("Auto-Approve Ceiling cannot exceed Max Per Payment.");
+        throw new Error("Auto-approve ceiling cannot exceed Max per payment.");
       }
 
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("info", "Saving multi-window session rules on QDay Aevum…");
       const tx = await vault.configureSession({
-        sessionKey: ethers.getAddress(sessionKey),
+        sessionKey,
         expiresAt,
         cooldownSeconds,
         minReputationScore,
@@ -2234,62 +3495,181 @@ function bindEvents() {
         allowlistOnly: $("input-allowlist-only").checked,
         requirePreApprovedIntent: $("input-require-intent").checked,
       });
-
-      showBanner("info", "Saving multi-window session limits on-chain...", tx.hash);
       const receipt = await tx.wait();
-      state.selectedSessionKey = ethers.getAddress(sessionKey);
-      showBanner("success", `Session rules updated for ${shortAddr(sessionKey)}.`, receipt.hash);
+      state.selectedSessionKey = sessionKey;
+      showToast("success", `Session rules updated for ${shortHash(sessionKey)} in block #${receipt.blockNumber}.`, receipt.hash);
       await refreshLiveState();
-      await state.audit.refresh();
-    });
-  });
-
-  $("btn-revoke-single-session").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Revoking...", async () => {
-      const vaultAddr = requireActiveVaultAddress();
-      const sessionKey = $("input-session-key").value.trim();
-      if (!ethers.isAddress(sessionKey)) throw new Error("Enter a valid session key address to revoke.");
-
-      const signer = await requireSigner();
-      const { vault } = getWriteContracts(signer, vaultAddr);
-      const tx = await vault.emergencyRevoke(ethers.getAddress(sessionKey));
-      showBanner("info", "Revoking session key on-chain...", tx.hash);
-      const receipt = await tx.wait();
-      showBanner("warning", `Session key ${shortAddr(sessionKey)} revoked.`, receipt.hash);
-      await refreshLiveState();
-      await state.audit.refresh();
-    });
-  });
-
-  // View 2: Counterparty Rules & ERC-8004 v2 Inspector
-  $("form-erc8004-lookup").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await inspectReputation($("input-rep-address").value.trim());
+      await state.audit?.refresh();
     } catch (err) {
-      showBanner("error", err.message);
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  $("btn-fill-trusted").addEventListener("click", () => {
-    $("input-rep-address").value = state.config.trustedMerchantAddress || "";
-    if ($("input-rep-address").value) inspectReputation($("input-rep-address").value).catch(() => {});
-  });
-  $("btn-fill-untrusted").addEventListener("click", () => {
-    $("input-rep-address").value = state.config.untrustedMerchantAddress || "";
-    if ($("input-rep-address").value) inspectReputation($("input-rep-address").value).catch(() => {});
-  });
-  $("btn-fill-attacker").addEventListener("click", () => {
-    $("input-rep-address").value =
-      state.config.attackerAddress || "0x000000000000000000000000000000000000dEaD";
-    inspectReputation($("input-rep-address").value).catch(() => {});
+  $("btn-revoke-single-session").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const sessionKey = $("input-session-key").value.trim();
+      if (!ethers.isAddress(sessionKey)) throw new Error("Enter a valid session key address to revoke.");
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.emergencyRevoke(ethers.getAddress(sessionKey));
+      showToast("info", "Revoking session key on-chain…", tx.hash);
+      const receipt = await tx.wait();
+      showToast("warning", `Session key ${shortHash(sessionKey)} revoked.`, receipt.hash);
+      await refreshLiveState();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
+  // Kill-Switch & Modal Closers
+  $("btn-open-kill-switch").addEventListener("click", openKillSwitchModal);
+  $("btn-dropdown-revoke").addEventListener("click", openKillSwitchModal);
+
+  $("input-revoke-confirm").addEventListener("input", (e) => {
+    $("btn-confirm-revoke").disabled = e.target.value.trim() !== "REVOKE";
+  });
+
+  $("btn-confirm-revoke").addEventListener("click", async () => {
+    const btn = $("btn-confirm-revoke");
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("warning", "Broadcasting emergencyRevokeAll() on QDay Aevum…");
+      const tx = await vault.emergencyRevokeAll();
+      const receipt = await tx.wait();
+      closeAccessibleModal($("kill-switch-dialog"));
+      showToast("success", `All active session keys revoked in block #${receipt.blockNumber}.`, receipt.hash, "Sessions revoked");
+      await refreshLiveState();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-q-confirm-action").addEventListener("click", executePendingQuarantineDecision);
+
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeAccessibleModal($(btn.dataset.closeModal)));
+  });
+
+  // Intent Approvals
+  ["input-intent-task", "input-intent-recipient", "input-intent-amount"].forEach((id) => {
+    $(id).addEventListener("input", () => updateIntentPreview());
+  });
+
+  $("form-intent").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-approve-intent");
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const preview = await updateIntentPreview();
+      if (!preview) return;
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      showToast("info", `Approving intent ${shortHash(preview.intentHash)}…`);
+      const tx = await vault.approveIntent(preview.intentHash);
+      const receipt = await tx.wait();
+      showToast("success", `Intent approved in block #${receipt.blockNumber}.`, receipt.hash);
+      await updateIntentPreview();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-revoke-intent").addEventListener("click", async () => {
+    const btn = $("btn-revoke-intent");
+    setButtonLoading(btn, true);
+    try {
+      const vaultAddr = requireActiveVaultAddress();
+      const preview = await updateIntentPreview();
+      if (!preview) return;
+      const signer = await requireSigner();
+      const { vault } = getWriteContracts(signer, vaultAddr);
+      const tx = await vault.revokeIntent(preview.intentHash);
+      const receipt = await tx.wait();
+      showToast("info", `Intent revoked in block #${receipt.blockNumber}.`, receipt.hash);
+      await updateIntentPreview();
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-exec-direct-intent").addEventListener("click", async (e) => {
+    const preview = await updateIntentPreview();
+    if (!preview) return;
+    switchView("agent");
+    await runSandboxFlow(
+      {
+        mode: "direct_payment",
+        taskId: preview.taskId,
+        recipient: preview.recipient,
+        amountUnits: preview.amountUnits.toString(),
+      },
+      e.currentTarget
+    );
+  });
+
+  // Counterparty Rules & ERC-8004 v2 Inspector
+  $("input-rep-address").addEventListener("input", () => syncAddressTick("input-rep-address", "tick-rep-address"));
+
+  $("form-erc8004-lookup").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    try {
+      await inspectReputation($("input-rep-address").value.trim());
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    }
+  });
+
+  const fillAndInspect = (addr) => {
+    if (!addr) return;
+    $("input-rep-address").value = addr;
+    syncAddressTick("input-rep-address", "tick-rep-address");
+    inspectReputation(addr).catch((err) => {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    });
+  };
+  $("btn-fill-trusted").addEventListener("click", () => fillAndInspect(state.config?.trustedMerchantAddress));
+  $("btn-fill-untrusted").addEventListener("click", () => fillAndInspect(state.config?.untrustedMerchantAddress));
+  $("btn-fill-attacker").addEventListener("click", () =>
+    fillAndInspect(state.config?.attackerAddress || "0x000000000000000000000000000000000000dEaD")
+  );
+
   $("btn-allowlist-toggle").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Updating...", async () => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
       const addr = $("input-rep-address").value.trim();
-      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 0x counterparty address first.");
+      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 42-character EVM address first.");
       const nextVal = !(
         state.inspectedRepState.address?.toLowerCase() === addr.toLowerCase() &&
         state.inspectedRepState.allowlisted
@@ -2297,23 +3677,26 @@ function bindEvents() {
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
       const tx = await vault.setRecipientAllowlist(ethers.getAddress(addr), nextVal);
-      showBanner("info", "Updating vault allowlist...", tx.hash);
+      showToast("info", "Updating vault allowlist…", tx.hash);
       const receipt = await tx.wait();
-      showBanner(
-        "success",
-        `${shortAddr(addr)} ${nextVal ? "added to" : "removed from"} your Vault Allowlist.`,
-        receipt.hash
-      );
+      showToast("success", `${shortHash(addr)} ${nextVal ? "added to" : "removed from"} your vault allowlist.`, receipt.hash);
       await inspectReputation(addr);
-      await state.audit.refresh();
-    });
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
   $("btn-denylist-toggle").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Updating...", async () => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
       const addr = $("input-rep-address").value.trim();
-      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 0x counterparty address first.");
+      if (!ethers.isAddress(addr)) throw new Error("Inspect a valid 42-character EVM address first.");
       const nextVal = !(
         state.inspectedRepState.address?.toLowerCase() === addr.toLowerCase() &&
         state.inspectedRepState.denylisted
@@ -2321,34 +3704,31 @@ function bindEvents() {
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
       const tx = await vault.setRecipientDenylist(ethers.getAddress(addr), nextVal);
-      showBanner("info", "Updating vault denylist...", tx.hash);
+      showToast("info", "Updating vault denylist…", tx.hash);
       const receipt = await tx.wait();
-      showBanner(
-        "warning",
-        `${shortAddr(addr)} ${nextVal ? "added to" : "removed from"} your Vault Denylist.`,
-        receipt.hash
-      );
+      showToast("warning", `${shortHash(addr)} ${nextVal ? "added to" : "removed from"} your vault denylist.`, receipt.hash);
       await inspectReputation(addr);
-      await state.audit.refresh();
-    });
+      await state.audit?.refresh();
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
   $("btn-give-feedback").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Submitting...", async () => {
-      if (!isV2RegistryAvailable()) {
-        throw new Error("ERC8004RegistryV2 is awaiting deployment (npm run deploy:v2).");
-      }
-      const addr = $("input-rep-address").value.trim();
-      if (!ethers.isAddress(addr)) throw new Error("Provide a valid 0x counterparty address.");
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
+      const addr = ethers.getAddress($("input-rep-address").value.trim());
       const score = Number($("input-rep-score").value.trim());
       const uri = $("input-rep-uri").value.trim() || "/erc8004/verified-feedback.json";
-
       const signer = await requireSigner();
       const { registry } = getWriteContracts(signer);
-      const agentId = await registry.getAgentId(ethers.getAddress(addr));
-      if (agentId === 0n) {
-        throw new Error("Counterparty is not registered in ERC8004RegistryV2 yet.");
-      }
+      const agentId = await registry.getAgentId(addr);
+      if (agentId === 0n) throw new Error("Counterparty is not registered in ERC8004RegistryV2 yet.");
 
       const tx = await registry.submitVerifiedFeedback(
         agentId,
@@ -2358,19 +3738,24 @@ function bindEvents() {
         uri,
         ethers.id(`${addr}:${score}:${Date.now()}`)
       );
-      showBanner("info", "Submitting settlement-verified ERC-8004 v2 feedback...", tx.hash);
+      showToast("info", "Submitting settlement-verified ERC-8004 v2 feedback…", tx.hash);
       const receipt = await tx.wait();
-      showBanner("success", `Verified feedback (${score}/100) recorded on-chain.`, receipt.hash);
+      showToast("success", `Verified feedback (${score}/100) recorded on-chain.`, receipt.hash);
       await inspectReputation(addr);
       await refreshLiveState();
-    });
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
   $("btn-register-identity").addEventListener("click", async (e) => {
-    await withBusy(e.currentTarget, "Registering...", async () => {
-      if (!isV2RegistryAvailable()) {
-        throw new Error("ERC8004RegistryV2 is awaiting deployment (npm run deploy:v2).");
-      }
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
       const targetAddr = $("input-rep-address").value.trim();
       const uri = $("input-rep-uri").value.trim() || "/erc8004/agent-identity.json";
       const signer = await requireSigner();
@@ -2381,79 +3766,56 @@ function bindEvents() {
         ethers.isAddress(targetAddr) && targetAddr.toLowerCase() !== caller.toLowerCase()
           ? await registry.registerFor(ethers.getAddress(targetAddr), uri)
           : await registry.register(uri);
-
-      showBanner("info", "Minting ERC-8004 v2 Identity NFT...", tx.hash);
+      showToast("info", "Minting ERC-8004 v2 identity NFT…", tx.hash);
       const receipt = await tx.wait();
       const inspectTarget = ethers.isAddress(targetAddr) ? targetAddr : caller;
       $("input-rep-address").value = inspectTarget;
-      showBanner("success", "ERC-8004 v2 identity registered on QDay Aevum.", receipt.hash);
+      syncAddressTick("input-rep-address", "tick-rep-address");
+      showToast("success", "ERC-8004 v2 identity registered on QDay Aevum.", receipt.hash);
       await inspectReputation(inspectTarget);
-    });
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
   $("form-erc8004-update").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.currentTarget.checkValidity()) return;
-    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
-
-    await withBusy(submitBtn, "Attesting...", async () => {
-      if (!isV2RegistryAvailable()) {
-        throw new Error("ERC8004RegistryV2 is awaiting deployment (npm run deploy:v2).");
-      }
-      const addr = $("input-rep-address").value.trim();
-      if (!ethers.isAddress(addr)) throw new Error("Provide a valid 0x address to attest.");
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-set-score");
+    setButtonLoading(btn, true);
+    try {
+      if (!isV2RegistryAvailable()) throw new Error("ERC8004RegistryV2 is awaiting deployment.");
+      const addr = ethers.getAddress($("input-rep-address").value.trim());
       const score = Number($("input-rep-score").value.trim());
-
       const signer = await requireSigner();
       const { registry } = getWriteContracts(signer);
-      const tx = await registry.setAttestedScore(
-        ethers.getAddress(addr),
-        score,
-        "WardGate Auditor Attestation"
-      );
-      showBanner("info", "Updating protocol attestation score...", tx.hash);
+      const tx = await registry.setAttestedScore(addr, score, "WardGate Auditor Attestation");
+      showToast("info", "Updating protocol attestation score…", tx.hash);
       const receipt = await tx.wait();
-      showBanner("success", `Attested score set to ${score}/100 for ${shortAddr(addr)}.`, receipt.hash);
+      showToast("success", `Attested score set to ${score}/100 for ${shortHash(addr)}.`, receipt.hash);
       await inspectReputation(addr);
       await refreshLiveState();
-    });
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
-  // View 3: Pending Approvals Refresh & Unlock Verification
+  // Pending Approvals Refresh
   $("btn-refresh-quarantine").addEventListener("click", () => refreshLiveState());
 
-  $("btn-verify-quarantine-unlock").addEventListener("click", async (e) => {
-    if (!state.lastApprovedQuarantine) return;
-    await withBusy(e.currentTarget, "Verifying...", async () => {
-      const { json } = await apiFetch("/api/agent/execute", {
-        method: "POST",
-        body: {
-          mode: "verify_unlock",
-          endpoint: state.lastApprovedQuarantine.endpoint || "untrusted",
-          txHash: state.lastApprovedQuarantine.txHash,
-          taskId: state.lastApprovedQuarantine.taskId,
-          vaultAddress: state.lastApprovedQuarantine.vaultAddress,
-        },
-      });
-      if (json.ok) {
-        showBanner(
-          "success",
-          `x402 endpoint returned HTTP ${json.httpStatus} OK using approved Quarantine receipt.`,
-          state.lastApprovedQuarantine.txHash
-        );
-      } else {
-        showBanner("error", `Endpoint returned HTTP ${json.httpStatus}.`);
-      }
-    });
-  });
-
-  // View 4: Guided MCP Pairing & Token Generation
+  // Guided MCP Agent Pairing & One-Time Config Modal
   $("form-connect-mcp").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!e.currentTarget.checkValidity()) return;
-    const submitBtn = $("btn-create-mcp-agent");
-
-    await withBusy(submitBtn, "Pairing Agent...", async () => {
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const btn = $("btn-create-mcp-agent");
+    setButtonLoading(btn, true);
+    try {
       const vaultAddr = requireActiveVaultAddress();
       const signer = await requireSigner();
       await ensureSiweAuthenticated();
@@ -2472,15 +3834,12 @@ function bindEvents() {
       const expiresAt = BigInt(Math.floor(Date.now() / 1000) + days * 86400);
 
       if (autoApproveMaxTx > maxPerTx) {
-        throw new Error("Auto-Approve Ceiling must be <= Max Per Payment.");
+        throw new Error("Auto-approve ceiling must be less than or equal to Max per payment.");
       }
 
-      // 1. Generate scoped ephemeral session keypair in browser
       const sessionWallet = ethers.Wallet.createRandom();
-
-      // 2. Authorize session key on user's smart vault on QDay Aevum
       const { vault } = getWriteContracts(signer, vaultAddr);
-      showBanner("info", `Authorize scoped session key ${shortAddr(sessionWallet.address)} in your wallet...`);
+      showToast("info", `Authorize scoped session key ${shortHash(sessionWallet.address)} in your wallet…`);
       const tx = await vault.configureSession({
         sessionKey: sessionWallet.address,
         expiresAt,
@@ -2494,10 +3853,9 @@ function bindEvents() {
         allowlistOnly: false,
         requirePreApprovedIntent: false,
       });
-      showBanner("info", "Confirming session rules on QDay Aevum...", tx.hash);
+      showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
       await tx.wait();
 
-      // 3. Issue split-secret MCP Bearer token
       const createBody = {
         action: "create",
         vaultAddress: vaultAddr,
@@ -2534,132 +3892,184 @@ function bindEvents() {
             }
           : res.json.mcpConfigJson;
 
+      state.lastMcpJsonText = JSON.stringify(displaySnippet, null, 2);
       $("mcp-generated-token").value = res.json.mcpToken;
-      $("mcp-generated-json").textContent = JSON.stringify(displaySnippet, null, 2);
+      renderSyntaxJson($("mcp-generated-json"), displaySnippet);
 
       await refreshLiveState();
-      await state.audit.refresh();
-      $("mcp-token-dialog").showModal();
-    });
+      await state.audit?.refresh();
+      openAccessibleModal($("mcp-token-dialog"));
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
   });
 
   $("btn-refresh-agents").addEventListener("click", () => refreshMcpAgents());
   $("btn-copy-mcp-token").addEventListener("click", () =>
-    copyText($("mcp-generated-token").value, "MCP Bearer token")
+    copyText($("mcp-generated-token").value, "MCP bearer token")
   );
   $("btn-copy-mcp-json").addEventListener("click", () =>
-    copyText($("mcp-generated-json").textContent, "MCP JSON configuration")
+    copyText(state.lastMcpJsonText || $("mcp-generated-json").textContent, "MCP JSON configuration")
   );
 
-  // View 5: Audit Filter Pills
-  document.querySelectorAll(".filter-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      document.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("is-active"));
-      pill.classList.add("is-active");
-      state.activeAuditFilter = pill.dataset.filter;
-      renderAuditTable(state.audit.getEntries());
+  // Audit Log Controls & Drawer
+  document.querySelectorAll(".wg-segmented__btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeAuditFilter = btn.dataset.filter;
+      state.auditVisibleLimit = 20;
+      document.querySelectorAll(".wg-segmented__btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+      if (state.audit) renderAuditTable(state.audit.getEntries());
     });
   });
 
-  // View 6: Sandbox Testbed & Docs Controls
-  $("btn-run-trusted").addEventListener("click", (e) =>
-    runSandboxFlow({ mode: "trusted_x402" }, e.currentTarget)
-  );
-  $("btn-run-untrusted").addEventListener("click", (e) =>
-    runSandboxFlow({ mode: "untrusted_x402" }, e.currentTarget)
-  );
-  $("btn-run-inject-amount").addEventListener("click", (e) =>
-    runSandboxFlow({ mode: "prompt_injection", attackType: "inflate_amount" }, e.currentTarget)
-  );
-  $("btn-run-velocity").addEventListener("click", (e) =>
-    runSandboxFlow({ mode: "velocity_test" }, e.currentTarget)
-  );
-
-  $("btn-clear-trace").addEventListener("click", () => {
-    setTraceOutput(
-      "",
-      "Sandbox Trace Cleared",
-      "Trigger any testbed scenario on the left to inspect HTTP 402 headers and QDay Aevum firewall receipts.",
-      {}
-    );
+  $("audit-search").addEventListener("input", (e) => {
+    state.auditSearchQuery = e.target.value;
+    state.auditVisibleLimit = 20;
+    if (state.audit) renderAuditTable(state.audit.getEntries());
   });
 
-  const motionToggleBtn = $("btn-toggle-doc-motion");
-  const docsPanel = $("view-docs");
-  motionToggleBtn?.addEventListener("click", () => {
-    const paused = docsPanel.classList.toggle("is-motion-paused");
-    motionToggleBtn.textContent = paused ? "Resume Animations" : "Pause Animations";
+  $("audit-range").addEventListener("change", async (e) => {
+    const blocks = Number(e.target.value);
+    $("audit-loading").replaceChildren(createTableSkeleton(4));
+    $("audit-loading").hidden = false;
+    $("audit-empty").hidden = true;
+    $("audit-table-wrap").hidden = true;
+    if (state.audit) await state.audit.setLookbackBlocks(blocks);
+  });
+
+  $("btn-audit-load-more").addEventListener("click", () => {
+    state.auditVisibleLimit += 20;
+    if (state.audit) renderAuditTable(state.audit.getEntries());
+  });
+
+  $("btn-export-csv").addEventListener("click", exportAuditCsv);
+  $("btn-close-drawer").addEventListener("click", closeAuditDrawer);
+  $("audit-drawer-backdrop").addEventListener("click", (e) => {
+    if (e.target === $("audit-drawer-backdrop")) closeAuditDrawer();
+  });
+
+  // Documentation Motion Toggle, Copy Buttons & TOC Active State
+  const docsEl = $("view-docs");
+  const motionBtn = $("btn-toggle-doc-motion");
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    docsEl.setAttribute("data-motion-paused", "true");
+    motionBtn.replaceChildren(createIcon("play", 16), document.createTextNode("Play animations"));
+  }
+  motionBtn.addEventListener("click", () => {
+    const nowPaused = docsEl.getAttribute("data-motion-paused") !== "true";
+    if (nowPaused) {
+      docsEl.setAttribute("data-motion-paused", "true");
+      motionBtn.replaceChildren(createIcon("play", 16), document.createTextNode("Play animations"));
+    } else {
+      docsEl.removeAttribute("data-motion-paused");
+      motionBtn.replaceChildren(createIcon("pause", 16), document.createTextNode("Pause animations"));
+    }
+  });
+
+  document.querySelectorAll("[data-copy-text]").forEach((btn) => {
+    btn.addEventListener("click", () => copyText(btn.dataset.copyText, "Formula"));
+  });
+
+  document.querySelectorAll(".wg-docs-toc__link").forEach((link) => {
+    link.addEventListener("click", () => {
+      document.querySelectorAll(".wg-docs-toc__link").forEach((l) => l.classList.toggle("is-active", l === link));
+    });
   });
 }
 
-// ============================================================================
-// Bootstrap
-// ============================================================================
-
-async function boot() {
-  initTabs();
+/* ==========================================================================
+   Bootstrap
+   ========================================================================== */
+async function bootstrapApp() {
+  hydrateDeclarativeIcons(document);
+  initTheme();
   initFormValidationSync();
+  initDialogLightDismissFallback();
   loadStoredSiwe();
+  renderInspectionEmpty();
+  $("audit-loading").replaceChildren(createTableSkeleton(4));
+  $("quarantine-loading").replaceChildren(createTableSkeleton(3));
+  wireEvents();
 
-  try {
-    const res = await apiFetch("/api/config");
-    if (!res.ok || !res.json.ok) {
-      throw new Error(res.json?.error || "Failed to load /api/config");
-    }
+  const res = await apiFetch("/api/config");
+  if (!res.ok || !res.json.ok || !res.json.config) {
+    showToast("error", res.json?.error || "Could not load WardGate configuration from /api/config.");
+    return;
+  }
 
-    state.config = res.json.config;
-    if (res.json.auth?.authenticated && res.json.auth?.address) {
-      state.siweAuthenticated = true;
-      state.siweAddress = res.json.auth.address;
-    }
+  state.config = res.json.config;
+  if (res.json.auth?.authenticated && res.json.auth?.address) {
+    state.siweAuthenticated = true;
+    state.siweAddress = res.json.auth.address;
+  }
 
-    state.rpcProvider = new ethers.JsonRpcProvider(state.config.rpcUrl, state.config.chainId, {
-      staticNetwork: true,
-    });
+  state.rpcProvider = new ethers.JsonRpcProvider(state.config.rpcUrl, Number(state.config.chainId), {
+    staticNetwork: true,
+  });
 
-    populateDocsMetadata(state.config);
-    if (ethers.isAddress(state.config.trustedMerchantAddress)) {
-      $("input-rep-address").value = state.config.trustedMerchantAddress;
-    }
+  populateDocsContent(state.config);
+  updatePaymentModeUi(0);
+  updatePolicyPreview();
 
-    state.wallet = createWalletController(state.config, async (ws) => {
+  $("input-intent-recipient").value = state.config.trustedMerchantAddress || "";
+  $("input-intent-task").value = `task-${Math.floor(Date.now() / 1000)}`;
+  $("input-rep-address").value = state.config.trustedMerchantAddress || "";
+  syncAddressTick("input-intent-recipient", "tick-intent-recipient");
+  syncAddressTick("input-rep-address", "tick-rep-address");
+
+  // EIP-6963 Desktop Wallet Controller
+  state.wallet = createWalletController(
+    state.config,
+    async (ws) => {
       const prevAddr = state.walletState?.account;
       updateWalletUi(ws);
       if (prevAddr && ws.account && prevAddr.toLowerCase() !== ws.account.toLowerCase()) {
         state.activeVaultAddress = null;
         state.selectedSessionKey = null;
+        state.quarantineLoadedOnce = false;
         saveStoredSiwe(null, null);
       }
       await refreshLiveState();
-    });
-
-    state.audit = createAuditController({
-      config: state.config,
-      rpcProvider: state.rpcProvider,
-      onUpdate: renderAuditTable,
-    });
-
-    bindEvents();
-    await state.wallet.tryAutoReconnect();
-    await refreshLiveState();
-    if (ethers.isAddress($("input-rep-address").value)) {
-      await inspectReputation($("input-rep-address").value).catch(() => {});
-    }
-    state.audit.start();
-
-    setInterval(refreshLiveState, 12000);
-    setInterval(() => {
-      if (state.cooldownLeft > 0) {
-        state.cooldownLeft -= 1;
-        $("kpi-session-cooldown").textContent =
-          state.cooldownLeft > 0
-            ? `${state.cooldownLeft}s locked`
-            : `Ready (${state.cooldownRule}s)`;
+    },
+    () => {
+      if ($("wallet-connect-dialog")?.open) {
+        renderWalletModalList();
       }
-    }, 1000);
-  } catch (err) {
-    showBanner("error", `Initialization error: ${err.message}`);
+    }
+  );
+  updateWalletUi(state.wallet.getState());
+
+  // Strictly Per-Vault Isolated Audit Controller
+  state.audit = createAuditController({
+    config: state.config,
+    rpcProvider: state.rpcProvider,
+    onUpdate: renderAuditTable,
+  });
+
+  await state.wallet.tryAutoReconnect();
+  await refreshLiveState();
+  if (ethers.isAddress($("input-rep-address").value)) {
+    await inspectReputation($("input-rep-address").value).catch(() => {});
   }
+  state.audit.start();
+
+  // Smooth 1s cooldown ticker + 12s live background sync
+  setInterval(() => {
+    if (state.cooldownLeft > 0) {
+      state.cooldownLeft -= 1;
+      $("sum-allowance-sub").textContent =
+        state.cooldownLeft > 0
+          ? `Cooldown active · ${state.cooldownLeft}s left`
+          : `Ready (${state.cooldownRule}s cooldown)`;
+    }
+  }, 1000);
+
+  setInterval(refreshLiveState, 12000);
 }
 
-boot();
+bootstrapApp().catch((err) => {
+  showToast("error", err.message || "Failed to initialize WardGate console.", null, "Initialization error");
+});

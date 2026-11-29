@@ -41,6 +41,8 @@ const MIME_TYPES = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
 };
 
 function enhanceResponse(res) {
@@ -124,6 +126,9 @@ export function createWardGateServer() {
     if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) {
       const ext = path.extname(safePath).toLowerCase();
       res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream");
+      if (ext === ".html" || ext === ".css" || ext === ".js" || ext === ".mjs") {
+        res.setHeader("Cache-Control", "no-store, max-age=0");
+      }
       fs.createReadStream(safePath).pipe(res);
       return;
     }

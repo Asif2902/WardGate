@@ -1,0 +1,1736 @@
+/* ==========================================================================
+   WardGate Layout & Page Compositions
+   Breakpoints: 390 · 720 (mobile bottom nav) · 1100 (64px icon rail) · 1440
+   ========================================================================== */
+
+.wg-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  min-block-size: 100dvh;
+}
+
+/* ==========================================================================
+   1. Light Left Sidebar (240px -> 64px icon rail <1100px -> bottom bar <720px)
+   ========================================================================== */
+.wg-sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  block-size: 100dvh;
+  background-color: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  padding: var(--space-4) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  z-index: 30;
+}
+
+.wg-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  text-decoration: none;
+  color: var(--text);
+}
+
+.wg-brand__logo {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--radius-control);
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.wg-brand__name {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wg-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wg-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  block-size: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.wg-nav-item:hover:not(.is-active) {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.wg-nav-item.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wg-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 8px;
+  inline-size: 2px;
+  border-radius: 2px;
+  background-color: var(--accent);
+}
+
+.wg-nav-item__label {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  block-size: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-overline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.wg-nav-count.is-zero {
+  display: none;
+}
+
+.wg-sidebar-spacer {
+  flex: 1;
+}
+
+.wg-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+
+.wg-sidebar-network {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-helper);
+  color: var(--text-2);
+}
+
+.wg-status-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--success);
+  flex: none;
+}
+
+.wg-status-dot.is-warning {
+  background-color: var(--warning);
+}
+
+.wg-status-dot.is-danger {
+  background-color: var(--danger);
+}
+
+.wg-theme-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.wg-theme-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-block-size: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-overline);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-theme-opt:hover:not(.is-active) {
+  color: var(--text);
+}
+
+.wg-theme-opt.is-active {
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.wg-theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  block-size: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-theme-toggle:hover {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.wg-rail-only,
+.wg-mobile-only {
+  display: none;
+}
+
+/* Tablet Icon Rail (720px – 1099px) */
+@media (width < 1100px) and (width >= 720px) {
+  .wg-shell {
+    grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr);
+  }
+
+  .wg-sidebar {
+    padding-inline: var(--space-2);
+    align-items: center;
+  }
+
+  .wg-brand {
+    padding: var(--space-1);
+    justify-content: center;
+  }
+
+  .wg-brand__name,
+  .wg-nav-item__label,
+  .wg-sidebar-network__label,
+  .wg-theme-toggle__label,
+  .wg-theme-switcher {
+    display: none;
+  }
+
+  .wg-rail-only {
+    display: flex;
+  }
+
+  .wg-nav {
+    inline-size: 100%;
+    align-items: center;
+  }
+
+  .wg-nav-item,
+  .wg-theme-toggle {
+    inline-size: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .wg-nav-count {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    min-inline-size: 16px;
+    block-size: 16px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .wg-sidebar-network {
+    justify-content: center;
+    padding: var(--space-2);
+  }
+}
+
+/* Mobile Bottom Tab Bar (< 720px) */
+.wg-bottom-nav {
+  display: none;
+}
+
+@media (width < 720px) {
+  .wg-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wg-sidebar {
+    display: none;
+  }
+
+  .wg-bottom-nav {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    z-index: 45;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    min-block-size: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+    background-color: var(--surface);
+    border-block-start: 1px solid var(--border);
+  }
+
+  .wg-bottom-tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-block-size: var(--bottom-nav-h);
+    border: 0;
+    background: transparent;
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--text-overline);
+    font-weight: 500;
+    padding: var(--space-1) 2px;
+    cursor: pointer;
+  }
+
+  .wg-bottom-tab.is-active {
+    color: var(--accent);
+  }
+
+  .wg-bottom-tab__badge {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-end: calc(50% - 18px);
+    min-inline-size: 16px;
+    block-size: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background-color: var(--warning-soft);
+    color: var(--warning);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .wg-bottom-tab__badge.is-zero {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   2. Main Column & 64px Sticky Topbar + Session Danger Banner
+   ========================================================================== */
+.wg-main-col {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 25;
+  background-color: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+
+.wg-topbar__inner {
+  max-inline-size: var(--page-max-w);
+  margin-inline: auto;
+  min-block-size: var(--topbar-h);
+  padding: 0 var(--space-8);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.wg-topbar__mobile-logo {
+  display: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.wg-topbar__title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-topbar__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+}
+
+/* Network Status Pill + Tooltip Popover Containing Refresh Icon */
+.wg-net-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wg-net-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  block-size: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background-color: var(--success-soft);
+  color: var(--success);
+  font-family: var(--font-ui);
+  font-size: var(--text-overline);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wg-net-popover {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  min-inline-size: 240px;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  z-index: 40;
+}
+
+.wg-net-popover__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-helper);
+  color: var(--text-2);
+}
+
+.wg-block-number {
+  font-family: var(--font-mono);
+  font-size: var(--text-helper);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Connected Wallet Chip + Dropdown */
+.wg-wallet-wrap {
+  position: relative;
+}
+
+.wg-wallet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  block-size: 40px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.wg-wallet-chip:hover {
+  background-color: var(--surface-2);
+}
+
+.wg-wallet-chip__icon {
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 4px;
+  object-fit: contain;
+  flex: none;
+}
+
+.wg-wallet-dropdown {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  inline-size: 280px;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-popover);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: wg-fade-pop var(--dur-mid) var(--ease-out);
+}
+
+.wg-wallet-dropdown__head {
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wg-wallet-dropdown__balances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  font-size: var(--text-helper);
+}
+
+/* Mobile Topbar (< 720px): logo, page title, wallet button ONLY */
+@media (width < 720px) {
+  .wg-topbar__inner {
+    padding: 0 var(--space-4);
+  }
+
+  .wg-topbar__mobile-logo {
+    display: block;
+  }
+
+  .wg-topbar__title {
+    font-size: var(--text-h2);
+    line-height: var(--lh-h2);
+  }
+
+  .wg-topbar-desktop-only {
+    display: none !important;
+  }
+
+  .wg-mobile-only {
+    display: inline-flex;
+  }
+}
+
+/* Slim Persistent Session Revoked / Expired Banner */
+.wg-session-alert {
+  background-color: var(--danger-soft);
+  border-block-end: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.wg-session-alert__inner {
+  max-inline-size: var(--page-max-w);
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-8);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.wg-session-alert__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+@media (width < 720px) {
+  .wg-session-alert__inner {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* ==========================================================================
+   3. Page Container & Compact Vault Summary Card (Lab & Vault ONLY)
+   ========================================================================== */
+.wg-page {
+  max-inline-size: var(--page-max-w);
+  inline-size: 100%;
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-8) var(--space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+@media (width < 720px) {
+  .wg-page {
+    padding: var(--space-4) var(--space-4) calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--space-8));
+    gap: var(--space-4);
+  }
+}
+
+.wg-page-lead {
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+}
+
+/* Compact 4-Column Divided Vault Summary Card */
+.wg-summary-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.wg-summary-col {
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.wg-summary-col + .wg-summary-col {
+  border-inline-start: 1px solid var(--border);
+}
+
+.wg-summary-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.wg-summary-label {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.wg-summary-value {
+  font-size: var(--text-summary);
+  line-height: var(--lh-summary);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.wg-summary-value.is-warning {
+  color: var(--warning);
+}
+
+.wg-summary-value.is-muted {
+  color: var(--text-2);
+  font-size: var(--text-h2);
+  line-height: var(--lh-summary);
+}
+
+.wg-summary-sub {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-3);
+}
+
+.wg-cap-bar {
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  overflow: hidden;
+  margin-block: var(--space-1);
+}
+
+.wg-cap-bar__fill {
+  block-size: 100%;
+  inline-size: 0%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  transition: inline-size var(--dur-mid) var(--ease-out), background-color var(--dur-mid) var(--ease-out);
+}
+
+.wg-cap-bar__fill.is-warning { background-color: var(--warning); }
+.wg-cap-bar__fill.is-danger { background-color: var(--danger); }
+
+@media (width < 1100px) {
+  .wg-summary-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wg-summary-col {
+    padding: 20px;
+  }
+
+  .wg-summary-col:nth-child(3) {
+    border-inline-start: 0;
+  }
+
+  .wg-summary-col:nth-child(n + 3) {
+    border-block-start: 1px solid var(--border);
+  }
+}
+
+@media (width < 720px) {
+  .wg-summary-col {
+    padding: var(--space-4);
+  }
+
+  .wg-summary-value {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .wg-summary-value.is-muted {
+    font-size: 16px;
+    line-height: 28px;
+  }
+}
+
+/* ==========================================================================
+   4. View 1 — Agent Lab (7/5 Split + Sticky Inspection)
+   ========================================================================== */
+.wg-lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (width < 1100px) {
+  .wg-lab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-scenario-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-scenario-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+
+.wg-scenario-row + .wg-scenario-row {
+  border-block-start: 1px solid var(--border);
+}
+
+.wg-scenario-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.wg-scenario-icon {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.wg-scenario-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.wg-scenario-desc {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+}
+
+.wg-scenario-expected {
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-3);
+}
+
+.wg-scenario-expand {
+  margin-block-start: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (width < 720px) {
+  .wg-scenario-row {
+    flex-direction: column;
+    padding: 20px;
+  }
+
+  .wg-scenario-row > .wg-btn {
+    align-self: flex-start;
+  }
+}
+
+.wg-inspection-card {
+  position: sticky;
+  inset-block-start: calc(var(--topbar-h) + var(--space-6));
+}
+
+@media (width < 1100px) {
+  .wg-inspection-card {
+    position: static;
+  }
+}
+
+.wg-details-toggle {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: var(--space-4);
+}
+
+.wg-details-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+  margin-block-end: var(--space-3);
+}
+
+.wg-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* ==========================================================================
+   5. View 2 — Vault & Policy (Internal Tabs + Liquidity Bar + Danger Zone)
+   ========================================================================== */
+.wg-subtabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-block-end: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wg-subtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.wg-subtab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.wg-subtab:hover:not(.is-active) {
+  color: var(--text);
+}
+
+.wg-subtab.is-active {
+  color: var(--accent);
+}
+
+.wg-subtab.is-active::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  block-size: 2px;
+  background-color: var(--accent);
+}
+
+.wg-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (width < 768px) {
+  .wg-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-liquidity-bar-card {
+  gap: var(--space-3);
+}
+
+.wg-stacked-bar {
+  display: flex;
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  overflow: hidden;
+  gap: 2px;
+}
+
+.wg-stacked-bar__avail {
+  background-color: var(--accent);
+  transition: inline-size var(--dur-mid) var(--ease-out);
+}
+
+.wg-stacked-bar__locked {
+  background-color: var(--warning);
+  transition: inline-size var(--dur-mid) var(--ease-out);
+}
+
+.wg-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: var(--text-helper);
+  color: var(--text-2);
+}
+
+.wg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wg-legend-swatch {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+}
+
+.wg-legend-swatch--accent { background-color: var(--accent); }
+.wg-legend-swatch--warning { background-color: var(--warning); }
+
+.wg-card__header--bordered {
+  padding: var(--space-6);
+  border-block-end: 1px solid var(--border);
+}
+
+.wg-stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.wg-input-action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.wg-flex-1 {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.wg-pad-6 {
+  padding: var(--space-6);
+}
+
+.wg-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+@media (width < 720px) {
+  .wg-card__header--bordered {
+    padding: 20px;
+  }
+}
+
+.wg-policy-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-policy-preview {
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+}
+
+.wg-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.wg-actions-row--end {
+  justify-content: flex-end;
+}
+
+/* Danger Zone Card (Bottom of Vault & Policy) */
+.wg-danger-zone {
+  border-color: var(--danger-border);
+}
+
+.wg-danger-zone__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* Intent Hash Preview Block */
+.wg-hash-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.wg-hash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.wg-hash-row__label {
+  font-size: var(--text-helper);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Reputation Gauge Card */
+.wg-rep-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+}
+
+.wg-rep-score-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.wg-rep-score-num {
+  font-size: var(--text-display);
+  line-height: var(--lh-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-rep-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (width < 640px) {
+  .wg-rep-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.wg-kv__label {
+  font-size: var(--text-helper);
+  color: var(--text-3);
+}
+
+.wg-kv__value {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   6. View 3 — Quarantine & View 4 — Audit Log
+   ========================================================================== */
+.wg-quarantine-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.wg-score-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wg-score-cell__text {
+  font-size: var(--text-helper);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-audit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.wg-segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.wg-segmented__btn {
+  min-block-size: 34px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-helper);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-segmented__btn:hover:not(.is-active) {
+  color: var(--text);
+}
+
+.wg-segmented__btn.is-active {
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.wg-audit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-search-wrap {
+  position: relative;
+  min-inline-size: 210px;
+}
+
+.wg-search-wrap svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.wg-search-input {
+  block-size: 40px;
+  padding-inline-start: 38px;
+  font-size: var(--text-sm);
+}
+
+.wg-range-select {
+  block-size: 40px;
+  inline-size: auto;
+  font-size: var(--text-sm);
+  padding-inline-end: var(--space-6);
+}
+
+.wg-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-helper);
+  font-weight: 500;
+  color: var(--text-2);
+  padding-inline: var(--space-2);
+}
+
+.wg-pulse-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--success);
+  animation: wg-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes wg-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-pulse-dot { animation: none; }
+}
+
+.wg-event-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+
+.wg-event-icon {
+  color: var(--text-3);
+}
+
+.wg-event-icon.is-success { color: var(--success); }
+.wg-event-icon.is-warning { color: var(--warning); }
+.wg-event-icon.is-danger { color: var(--danger); }
+.wg-event-icon.is-info { color: var(--accent); }
+
+/* ==========================================================================
+   7. View 5 — Documentation (200px Sticky TOC + 720px Reading Column)
+   ========================================================================== */
+.wg-docs-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 720px);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.wg-docs-toc {
+  position: sticky;
+  inset-block-start: calc(var(--topbar-h) + var(--space-6));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wg-docs-toc__title {
+  margin-block-end: var(--space-2);
+  padding-inline: var(--space-3);
+}
+
+.wg-docs-toc__link {
+  display: block;
+  padding: 6px var(--space-3);
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-docs-toc__link:hover,
+.wg-docs-toc__link.is-active {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.wg-docs-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.wg-doc-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  scroll-margin-block-start: calc(var(--topbar-h) + var(--space-6));
+}
+
+.wg-doc-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-anchor-link {
+  color: var(--text-3);
+  text-decoration: none;
+  opacity: 0.45;
+  transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.wg-doc-heading:hover .wg-anchor-link,
+.wg-anchor-link:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.wg-doc-list {
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--text-2);
+}
+
+.wg-doc-list strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.wg-inline-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-helper);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+@media (width < 1100px) {
+  .wg-docs-layout {
+    grid-template-columns: minmax(0, 720px);
+  }
+
+  .wg-docs-toc {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .wg-docs-toc__title {
+    inline-size: 100%;
+    padding-inline: 0;
+  }
+}
+
+/* Theme-Aware SVG Diagrams (Uses Light/Dark Tokens — Never Forced Black Box) */
+.wg-diagram-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wg-diagram-caption {
+  font-size: var(--text-helper);
+  color: var(--text-3);
+}
+
+.wg-svg {
+  inline-size: 100%;
+  block-size: auto;
+  overflow: visible;
+}
+
+.wg-svg-node {
+  fill: var(--surface-2);
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+}
+
+.wg-svg-node--accent {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
+.wg-svg-node--success {
+  fill: var(--success-soft);
+  stroke: var(--success);
+}
+
+.wg-svg-node--warning {
+  fill: var(--warning-soft);
+  stroke: var(--warning);
+}
+
+.wg-svg-node--danger {
+  fill: var(--danger-soft);
+  stroke: var(--danger);
+}
+
+.wg-svg-title {
+  fill: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.wg-svg-sub {
+  fill: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.wg-svg-label {
+  fill: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.wg-svg-label--success { fill: var(--success); }
+.wg-svg-label--warning { fill: var(--warning); }
+.wg-svg-label--danger { fill: var(--danger); }
+
+.wg-svg-track {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.wg-svg-track--success { stroke: var(--success); stroke-width: 1.5; fill: none; }
+.wg-svg-track--warning { stroke: var(--warning); stroke-width: 1.5; fill: none; }
+.wg-svg-track--danger { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
+.wg-svg-track--accent { stroke: var(--accent); stroke-width: 1.5; fill: none; }
+
+.wg-svg-dot--accent { fill: var(--accent); }
+.wg-svg-dot--success { fill: var(--success); }
+.wg-svg-dot--warning { fill: var(--warning); }
+.wg-svg-dot--danger { fill: var(--danger); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wg-anim-pipeline { animation: wg-flow-x 4.2s ease-in-out infinite; }
+  .wg-anim-valid { animation: wg-flow-x 3.6s ease-in-out infinite; }
+  .wg-anim-blocked { animation: wg-flow-stop 3.6s ease-in-out infinite; }
+  .wg-anim-branch-ok { animation: wg-branch-up 4.2s ease-in-out infinite; }
+  .wg-anim-branch-warn { animation: wg-branch-down 4.2s ease-in-out 2.1s infinite; }
+  .wg-anim-clock {
+    transform-box: view-box;
+    transform-origin: 90px 80px;
+    stroke-linecap: round;
+    animation: wg-clock-turn 5s linear infinite;
+  }
+}
+
+[data-motion-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+@keyframes wg-flow-x {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 1; }
+  88% { transform: translateX(410px); opacity: 1; }
+  100% { transform: translateX(410px); opacity: 0; }
+}
+
+@keyframes wg-flow-stop {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 1; }
+  52% { transform: translateX(180px); opacity: 1; }
+  75% { transform: translateX(160px); opacity: 0.7; }
+  100% { transform: translateX(160px); opacity: 0; }
+}
+
+@keyframes wg-branch-up {
+  0% { transform: translate(0, 0); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translate(155px, 0); }
+  85% { transform: translate(315px, -58px); opacity: 1; }
+  100% { transform: translate(315px, -58px); opacity: 0; }
+}
+
+@keyframes wg-branch-down {
+  0% { transform: translate(0, 0); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translate(155px, 0); }
+  85% { transform: translate(315px, 58px); opacity: 1; }
+  100% { transform: translate(315px, 58px); opacity: 0; }
+}
+
+@keyframes wg-clock-turn {
+  to { transform: rotate(360deg); }
+}
+
+/* Forced Colors Support */
+@media (forced-colors: active) {
+  .wg-card,
+  .wg-summary-card,
+  .wg-vault-strip,
+  .wg-mode-card,
+  .wg-btn,
+  .wg-modal,
+  .wg-toast,
+  .wg-drawer,
+  .wg-callout {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ==========================================================================
+   8. WardGate v2 Multi-User Vault Context Strip, Payment Modes & MCP Layout
+   ========================================================================== */
+.wg-vault-strip {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4) var(--space-6);
+}
+
+.wg-vault-strip__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-vault-strip__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  flex: 1 1 320px;
+}
+
+.wg-vault-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-vault-strip__active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.wg-vault-strip__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.wg-vault-strip__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-vault-strip__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.wg-vault-select {
+  block-size: 36px;
+  inline-size: auto;
+  min-inline-size: 210px;
+  font-size: var(--text-helper);
+}
+
+@media (width < 720px) {
+  .wg-vault-strip {
+    padding: var(--space-4);
+  }
+
+  .wg-vault-strip__status {
+    gap: var(--space-4);
+  }
+
+  .wg-vault-select {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+}
+
+/* Compact 24h / 7d / 30d Rolling Window Meters inside Summary Card */
+.wg-window-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: var(--space-1);
+}
+
+.wg-window-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wg-window-row__label {
+  font-size: var(--text-overline);
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.wg-window-row__val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wg-window-row .wg-cap-bar {
+  margin-block: 0;
+}
+
+/* Vault Payment Execution Mode Cards (Automatic vs Manual Approval) */
+.wg-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (width < 768px) {
+  .wg-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-mode-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.wg-mode-card.is-selected {
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.wg-mode-card.is-selected-warning {
+  border-color: var(--warning);
+  background-color: var(--surface);
+}
+
+.wg-mode-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Sandbox MCP Token Strip inside Agent Lab */
+.wg-sandbox-token-bar {
+  padding: var(--space-4) var(--space-6);
+  border-block-end: 1px solid var(--border);
+  background-color: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (width < 720px) {
+  .wg-sandbox-token-bar {
+    padding: var(--space-4);
+  }
+}
+
+/* AI Agents & MCP Split Layout */
+.wg-mcp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (width < 1100px) {
+  .wg-mcp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Sub-line text inside table cells */
+.wg-cell-sub {
+  font-size: var(--text-helper);
+  color: var(--text-3);
+  margin-block-start: 2px;
+  overflow-wrap: anywhere;
+}
