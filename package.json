@@ -1,7 +1,7 @@
 {
   "name": "wardgate",
-  "version": "1.0.0",
-  "description": "WardGate — Deterministic, Zero-Trust Payment Firewall and Live HTTP 402 (x402) Gateway for Autonomous AI Agents on QDay Aevum Testnet",
+  "version": "2.0.0",
+  "description": "WardGate v2 — Multi-User Non-Custodial AI Payment Firewall, Sybil-Hardened ERC-8004 Registry, and Streamable HTTP MCP Gateway on QDay Aevum (44005)",
   "type": "module",
   "private": true,
   "engines": {
@@ -9,15 +9,18 @@
   },
   "scripts": {
     "compile": "hardhat compile",
+    "export:abis": "node scripts/export-abis.js",
     "test": "hardhat test",
-    "test:protocol": "node --test test/x402-and-errors.test.js",
+    "test:protocol": "node --test test/x402-and-errors.test.js test/v2-api-mcp-e2e.test.js",
     "check:network": "node scripts/check-network.js",
     "deploy:aevum": "hardhat run scripts/deploy.js --network aevum",
+    "deploy:v2": "hardhat run scripts/deploy-v2.js --network aevum",
     "bootstrap:aevum": "hardhat run scripts/bootstrap-testnet.js --network aevum",
     "dev": "node server/dev-server.js",
     "verify:live": "node scripts/verify-live-e2e.js"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@openzeppelin/contracts": "^5.1.0",
     "dotenv": "^16.4.7",
     "ethers": "^6.13.5"

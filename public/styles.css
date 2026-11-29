@@ -768,6 +768,219 @@
     color: var(--text-muted);
   }
 
+  /* Multi-User Vault Context Banner */
+  .vault-context-banner {
+    background: linear-gradient(180deg, rgba(21, 28, 39, 0.92) 0%, rgba(15, 20, 28, 0.96) 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 1.15rem 1.35rem;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  }
+
+  .vault-context-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+  }
+
+  .vault-context-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    flex: 1 1 320px;
+  }
+
+  .vault-context-copy h2 {
+    margin: 0.1rem 0 0;
+    font-size: 1.05rem;
+    font-weight: 650;
+  }
+
+  .vault-create-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .vault-context-active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+  }
+
+  .vault-identity-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .vault-selector-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .vault-status-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem;
+  }
+
+  .vault-mode-indicator,
+  .vault-siwe-indicator {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+  }
+
+  /* Select & Branded Checkboxes */
+  .select-control {
+    min-block-size: 2.25rem;
+    padding: 0.4rem 0.72rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-control);
+    background: var(--bg-inset);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.82rem;
+  }
+
+  .select-control:focus {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  .label-with-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .checkbox-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .checkbox-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.81rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .checkbox-row input[type="checkbox"] {
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    accent-color: var(--focus-ring);
+    cursor: pointer;
+    flex: none;
+  }
+
+  @supports not (accent-color: #38bdf8) {
+    .checkbox-row input[type="checkbox"] {
+      appearance: none;
+      border: 1.5px solid var(--border-control);
+      border-radius: 4px;
+      background: var(--bg-inset);
+      position: relative;
+    }
+    .checkbox-row input[type="checkbox"]:checked {
+      background: var(--focus-ring);
+      border-color: var(--focus-ring);
+    }
+    .checkbox-row input[type="checkbox"]:checked::after {
+      content: "";
+      position: absolute;
+      inset: 2px 4px 4px 4px;
+      border-inline-end: 2px solid #090c10;
+      border-block-end: 2px solid #090c10;
+      transform: rotate(45deg);
+    }
+  }
+
+  /* Multi-Window Mini Utilization Bars */
+  .window-meters {
+    display: flex;
+    flex-direction: column;
+    gap: 0.34rem;
+    margin-block: 0.15rem;
+  }
+
+  .window-meter-row {
+    display: grid;
+    grid-template-columns: 4.4rem 1fr auto;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.73rem;
+  }
+
+  .window-label {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .window-val {
+    color: var(--text-secondary);
+    font-size: 0.71rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Payment Mode Option Cards */
+  .mode-cards-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .mode-option-card {
+    padding: 1.05rem 1.15rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.65rem;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .mode-option-card.is-selected {
+    border-color: var(--info-border);
+    background: rgba(56, 189, 248, 0.05);
+  }
+
+  .sandbox-callout-card {
+    border-color: var(--warning-border);
+  }
+
+  .mcp-modal-body {
+    inline-size: min(540px, calc(100dvw - 2.5rem));
+  }
+
+  .mcp-snippet-panel {
+    min-block-size: 180px;
+  }
+
+  .mcp-agents-table {
+    --label-2: "Session Key";
+    --label-3: "Token";
+    --label-4: "Status";
+    --label-5: "Actions";
+  }
+
   .cap-meter {
     block-size: 5px;
     background: var(--bg-inset);
@@ -1480,12 +1693,11 @@
   }
 
   .quarantine-table {
-    --label-2: "Recipient";
-    --label-3: "ERC-8004 Score";
-    --label-4: "Amount (tUSD8)";
-    --label-5: "Session Key";
-    --label-6: "Status";
-    --label-7: "Owner Action";
+    --label-2: "Hold Reason";
+    --label-3: "Agent & Context";
+    --label-4: "Recipient & Trust";
+    --label-5: "Amount";
+    --label-6: "Owner Decision";
   }
 
   .audit-table {

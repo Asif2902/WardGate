@@ -5,6 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import configHandler from "../api/config.js";
+import authHandler from "../api/auth.js";
+import agentsHandler from "../api/agents.js";
+import paymentsHandler from "../api/payments.js";
+import mcpHandler from "../api/mcp.js";
 import trustedX402Handler from "../api/x402/trusted.js";
 import untrustedX402Handler from "../api/x402/untrusted.js";
 import agentExecuteHandler from "../api/agent/execute.js";
@@ -16,6 +20,10 @@ const PORT = Number(process.env.PORT || 3000);
 
 const API_ROUTES = {
   "/api/config": configHandler,
+  "/api/auth": authHandler,
+  "/api/agents": agentsHandler,
+  "/api/payments": paymentsHandler,
+  "/api/mcp": mcpHandler,
   "/api/x402/trusted": trustedX402Handler,
   "/api/x402/untrusted": untrustedX402Handler,
   "/api/agent/execute": agentExecuteHandler,
@@ -69,7 +77,20 @@ export function createWardGateServer() {
     const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     const pathname = parsedUrl.pathname;
 
-    // 1. Serverless API routes
+    // OAuth 2.1 / MCP Protected Resource Metadata discovery
+    if (pathname === "/.well-known/oauth-protected-resource") {
+      const proto = req.headers["x-forwarded-proto"] || "http";
+      const base = `${proto}://${req.headers.host || `127.0.0.1:${PORT}`}`;
+      res.status(200).json({
+        resource: `${base}/api/mcp`,
+        bearer_methods_supported: ["header"],
+        scopes_supported: ["vault:read", "payment:request", "x402:fetch"],
+        resource_documentation: `${base}/`,
+      });
+      return;
+    }
+
+    // 1. Serverless API routes (8 total, matching Vercel Hobby limits)
     const apiHandler = API_ROUTES[pathname];
     if (apiHandler) {
       res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -114,11 +135,13 @@ export function createWardGateServer() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const server = createWardGateServer();
   server.listen(PORT, "127.0.0.1", () => {
-    console.log(`WardGate local production runtime listening on http://127.0.0.1:${PORT}`);
-    console.log(`  UI            : http://127.0.0.1:${PORT}/`);
-    console.log(`  Config API    : http://127.0.0.1:${PORT}/api/config`);
+    console.log(`WardGate v2 multi-user runtime listening on http://127.0.0.1:${PORT}`);
+    console.log(`  Web App       : http://127.0.0.1:${PORT}/`);
+    console.log(`  MCP Endpoint  : http://127.0.0.1:${PORT}/api/mcp`);
+    console.log(`  Auth (SIWE)   : http://127.0.0.1:${PORT}/api/auth`);
+    console.log(`  Agents API    : http://127.0.0.1:${PORT}/api/agents`);
+    console.log(`  Payments API  : http://127.0.0.1:${PORT}/api/payments`);
     console.log(`  Trusted x402  : http://127.0.0.1:${PORT}/api/x402/trusted`);
     console.log(`  Untrusted x402: http://127.0.0.1:${PORT}/api/x402/untrusted`);
-    console.log(`  Agent Executor: http://127.0.0.1:${PORT}/api/agent/execute`);
   });
 }

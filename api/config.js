@@ -1,9 +1,9 @@
 import { ethers } from "ethers";
+import { getAuthenticatedSession } from "../lib/auth.js";
 import {
   getEnvConfig,
+  getFactoryContract,
   getProvider,
-  getRegistryContract,
-  getVaultContract,
 } from "../lib/chain.js";
 
 export default async function handler(req, res) {
@@ -12,61 +12,57 @@ export default async function handler(req, res) {
   }
 
   const cfg = getEnvConfig();
-  let liveSnapshot = null;
+  const session = getAuthenticatedSession(req);
+  const queryOwner = req.query?.owner && ethers.isAddress(req.query.owner)
+    ? ethers.getAddress(req.query.owner)
+    : session?.address || null;
+
+  let networkSnapshot = null;
+  let userVaultDiscovery = null;
 
   try {
-    if (ethers.isAddress(cfg.vaultAddress) && ethers.isAddress(cfg.registryAddress)) {
-      const provider = getProvider();
-      const vault = getVaultContract(provider);
-      const registry = getRegistryContract(provider);
+    const provider = getProvider();
+    const calls = [provider.getBlockNumber()];
 
-      const [
-        blockNumber,
-        vaultOwner,
-        vaultTotal,
-        vaultAvailable,
-        reservedQuarantine,
-        trustedDetails,
-        untrustedDetails,
-        agentGas,
-      ] = await Promise.all([
-        provider.getBlockNumber(),
-        vault.owner(),
-        vault.vaultBalance(),
-        vault.availableBalance(),
-        vault.reservedForQuarantine(),
-        ethers.isAddress(cfg.trustedMerchantAddress)
-          ? registry.getReputationDetails(cfg.trustedMerchantAddress)
-          : null,
-        ethers.isAddress(cfg.untrustedMerchantAddress)
-          ? registry.getReputationDetails(cfg.untrustedMerchantAddress)
-          : null,
-        ethers.isAddress(cfg.agentSessionAddress)
-          ? provider.getBalance(cfg.agentSessionAddress)
-          : 0n,
-      ]);
+    if (ethers.isAddress(cfg.vaultFactoryAddress)) {
+      const factory = getFactoryContract(provider);
+      calls.push(factory.totalVaults());
+      if (queryOwner) {
+        calls.push(factory.getVaultsByOwner(queryOwner));
+        calls.push(factory.primaryVault(queryOwner));
+        calls.push(factory.predictVaultAddress(queryOwner, 0));
+      }
+    }
 
-      liveSnapshot = {
-        blockNumber,
-        vaultOwner,
-        vaultTotalUnits: vaultTotal.toString(),
-        vaultTotalFormatted: ethers.formatUnits(vaultTotal, 6),
-        vaultAvailableUnits: vaultAvailable.toString(),
-        vaultAvailableFormatted: ethers.formatUnits(vaultAvailable, 6),
-        reservedQuarantineUnits: reservedQuarantine.toString(),
-        reservedQuarantineFormatted: ethers.formatUnits(reservedQuarantine, 6),
-        agentGasFormatted: ethers.formatEther(agentGas),
-        trustedMerchantScore: trustedDetails ? Number(trustedDetails.score) : 0,
-        untrustedMerchantScore: untrustedDetails ? Number(untrustedDetails.score) : 0,
+    const results = await Promise.all(calls);
+    networkSnapshot = {
+      blockNumber: Number(results[0]),
+      totalDeployedVaults: results[1] !== undefined ? Number(results[1]) : null,
+    };
+
+    if (queryOwner && results.length >= 5) {
+      const vaults = Array.from(results[2] || []);
+      const primary = results[3] && results[3] !== ethers.ZeroAddress ? results[3] : vaults[0] || null;
+      userVaultDiscovery = {
+        owner: queryOwner,
+        hasVault: vaults.length > 0,
+        primaryVault: primary,
+        vaults,
+        predictedFirstVault: results[4],
       };
     }
   } catch (err) {
-    liveSnapshot = { error: err.message };
+    networkSnapshot = { error: err.message };
   }
 
   return res.status(200).json({
     ok: true,
     config: cfg,
-    liveSnapshot,
+    auth: {
+      authenticated: Boolean(session),
+      address: session?.address || null,
+    },
+    networkSnapshot,
+    userVaultDiscovery,
   });
 }

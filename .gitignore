@@ -14,8 +14,13 @@ typechain-types/
 coverage/
 coverage.json
 
-# Vercel & logs
+# Vercel, local SQLite fallback & logs
 .vercel/
+.data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.log
 npm-debug.log*
 pnpm-debug.log*

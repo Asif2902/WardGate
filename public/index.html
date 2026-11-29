@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>WardGate — Deterministic AI Payment Firewall · QDay Aevum (44005)</title>
+    <title>WardGate — Multi-User Non-Custodial AI Payment Firewall · QDay Aevum (44005)</title>
     <link rel="icon" type="image/jpeg" href="/assets/wardgate-logo.jpg" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
@@ -25,7 +25,7 @@
               <span class="pill pill-live network-pill" id="network-badge">QDay Aevum · 44005</span>
               <span class="pill pill-subtle mono" id="live-block" title="Latest QDay Aevum Block">#—</span>
             </div>
-            <p class="brand-subtitle">Deterministic, Zero-Trust Payment Firewall for Autonomous AI Agents</p>
+            <p class="brand-subtitle">Multi-User Non-Custodial AI Payment Firewall &amp; MCP Gateway</p>
           </div>
         </div>
 
@@ -38,7 +38,7 @@
               rel="noopener noreferrer"
             >
               <span>Claim Faucet</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M7 17 17 7" />
                 <path d="M7 7h10v10" />
               </svg>
@@ -48,7 +48,7 @@
                 <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                 <polyline points="21 3 21 9 15 9" />
               </svg>
-              <span>Refresh Chain</span>
+              <span>Refresh</span>
             </button>
           </div>
 
@@ -63,7 +63,6 @@
             <span>Switch to QDay 44005</span>
           </button>
 
-          <!-- Web3 Connect Trigger -->
           <button type="button" id="btn-connect" class="web3-connect-btn">
             <span class="web3-connect-icon" aria-hidden="true">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -75,7 +74,6 @@
             <span id="btn-connect-label">Connect Wallet</span>
           </button>
 
-          <!-- Connected Wallet Capsule + Disconnect -->
           <div id="wallet-connected-box" class="web3-wallet-capsule" hidden>
             <span class="web3-capsule-balance mono" id="wallet-capsule-balance" title="Wallet tUSD8 Balance">
               — tUSD8
@@ -111,8 +109,81 @@
     </header>
 
     <main class="container">
+      <!-- Multi-User Personal Smart Vault Context & Onboarding Strip -->
+      <section class="vault-context-banner" aria-label="Personal Smart Vault Workspace">
+        <!-- Disconnected State -->
+        <div id="vault-state-disconnected" class="vault-context-row">
+          <div class="vault-context-copy">
+            <span class="pill pill-info">Non-Custodial Multi-User Product</span>
+            <h2>Connect Your Wallet to Access Your Isolated WardGate Vault</h2>
+            <p class="muted">
+              Every user deploys and controls their own dedicated EIP-1167 smart vault on QDay Aevum (44005). Funds, spending limits, payment modes, and MCP agent permissions remain 100% isolated per user with zero self-hosting required.
+            </p>
+          </div>
+          <button type="button" id="btn-hero-connect" class="btn btn-primary">
+            Connect Wallet to Begin
+          </button>
+        </div>
+
+        <!-- Connected, No Vault Yet State -->
+        <div id="vault-state-onboarding" class="vault-context-row" hidden>
+          <div class="vault-context-copy">
+            <span class="pill pill-warning">Step 1 · Deploy Personal Smart Vault</span>
+            <h2>Create Your Isolated WardGate Smart Vault</h2>
+            <p class="muted">
+              Predicted deterministic address on QDay Aevum: <code id="predicted-vault-addr" class="mono">—</code>. Only your wallet (<code id="onboarding-owner-addr" class="mono">—</code>) can withdraw <code>tUSD8</code> or approve held payments.
+            </p>
+          </div>
+          <div class="vault-create-controls">
+            <label for="select-initial-mode" class="visually-hidden">Initial Payment Mode</label>
+            <select id="select-initial-mode" class="select-control">
+              <option value="0">Start in Automatic Mode</option>
+              <option value="1">Start in Manual Approval Mode</option>
+            </select>
+            <button type="button" id="btn-create-vault" class="btn btn-primary">
+              Create My Smart Vault
+            </button>
+          </div>
+        </div>
+
+        <!-- Connected & Active Vault Loaded State -->
+        <div id="vault-state-active" class="vault-context-active" hidden>
+          <div class="vault-identity-group">
+            <span class="strip-label">Active Personal Smart Vault</span>
+            <div class="vault-selector-row">
+              <label for="select-user-vault" class="visually-hidden">Select your vault</label>
+              <select id="select-user-vault" class="select-control mono"></select>
+              <button type="button" id="btn-copy-active-vault" class="btn btn-ghost btn-xs">Copy</button>
+              <a id="link-active-vault-explorer" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
+                <span>Explorer</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+              </a>
+              <button type="button" id="btn-deploy-additional-vault" class="btn btn-ghost btn-xs" title="Deploy an additional isolated vault">
+                + New Vault
+              </button>
+            </div>
+          </div>
+
+          <div class="vault-status-group">
+            <div class="vault-mode-indicator">
+              <span class="strip-label">Execution Mode</span>
+              <span class="pill pill-success" id="active-vault-mode-pill">Automatic Mode</span>
+            </div>
+            <div class="vault-siwe-indicator">
+              <span class="strip-label">MCP Cloud Sync (SIWE)</span>
+              <div class="button-row">
+                <span class="pill pill-subtle" id="siwe-status-pill">Not Signed In</span>
+                <button type="button" id="btn-siwe-signin" class="btn btn-secondary-accent btn-xs">
+                  Sign In (Gasless)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Live On-Chain KPI Strip -->
-      <section class="kpi-grid" aria-label="Live On-Chain Balances and Policy Telemetry">
+      <section class="kpi-grid" aria-label="Live On-Chain Balances and Spending Budgets">
         <article class="kpi-card">
           <div class="kpi-header-row">
             <span class="kpi-label">Vault Available Liquidity</span>
@@ -128,7 +199,7 @@
 
         <article class="kpi-card">
           <div class="kpi-header-row">
-            <span class="kpi-label">Quarantine Escrow Reserved</span>
+            <span class="kpi-label">Held Pending Approval</span>
             <span class="kpi-icon kpi-icon-amber" aria-hidden="true">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="11" width="18" height="11" rx="2" />
@@ -137,7 +208,7 @@
             </span>
           </div>
           <strong class="kpi-value kpi-amber" id="kpi-quarantine-reserved">— tUSD8</strong>
-          <span class="kpi-sub">Pending Approvals: <span id="kpi-quarantine-count" class="mono">0</span></span>
+          <span class="kpi-sub">Pending Queue Items: <span id="kpi-quarantine-count" class="mono">0</span></span>
         </article>
 
         <article class="kpi-card">
@@ -151,214 +222,107 @@
             </span>
           </div>
           <strong class="kpi-value" id="kpi-wallet-tusd8">— tUSD8</strong>
-          <span class="kpi-sub">Gas: <span id="kpi-wallet-tqday" class="mono">— tQDAY</span> · <span id="kpi-owner-role">Read-Only</span></span>
+          <span class="kpi-sub">Gas: <span id="kpi-wallet-tqday" class="mono">— tQDAY</span> · <span id="kpi-owner-role">Disconnected</span></span>
         </article>
 
         <article class="kpi-card">
           <div class="kpi-header-row">
-            <span class="kpi-label">Agent Session Status</span>
-            <span class="pill" id="kpi-session-pill">Loading</span>
+            <span class="kpi-label">Agent Spending Windows</span>
+            <span class="pill" id="kpi-session-pill">No Session</span>
           </div>
-          <strong class="kpi-value" id="kpi-session-remaining">— tUSD8</strong>
-          <div class="cap-meter" aria-label="Rolling 24h daily cap utilization">
-            <div class="cap-meter-fill" id="kpi-cap-fill"></div>
+          <div class="window-meters">
+            <div class="window-meter-row">
+              <span class="window-label">24h Daily</span>
+              <div class="cap-meter"><div class="cap-meter-fill" id="meter-fill-day"></div></div>
+              <span class="window-val mono" id="meter-text-day">— / —</span>
+            </div>
+            <div class="window-meter-row">
+              <span class="window-label">7d Weekly</span>
+              <div class="cap-meter"><div class="cap-meter-fill" id="meter-fill-week"></div></div>
+              <span class="window-val mono" id="meter-text-week">— / —</span>
+            </div>
+            <div class="window-meter-row">
+              <span class="window-label">30d Monthly</span>
+              <div class="cap-meter"><div class="cap-meter-fill" id="meter-fill-month"></div></div>
+              <span class="window-val mono" id="meter-text-month">— / —</span>
+            </div>
           </div>
           <span class="kpi-sub">
-            Spent 24h: <span id="kpi-session-spent" class="mono">—</span> / <span id="kpi-session-cap" class="mono">—</span> ·
-            <span id="kpi-session-cooldown">—</span>
+            Max/Tx: <span id="kpi-max-per-tx" class="mono">—</span> · Cooldown: <span id="kpi-session-cooldown" class="mono">—</span>
           </span>
         </article>
       </section>
 
       <!-- Workspace Navigation Tabs -->
-      <nav class="section-nav" aria-label="Control Console Views">
-        <button type="button" class="nav-tab is-active" data-view="agent" aria-current="page">
+      <nav class="section-nav" aria-label="WardGate Workspace Views">
+        <button type="button" class="nav-tab is-active" data-view="vault" aria-current="page">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
           </svg>
-          <span>Agent &amp; x402 Lab</span>
+          <span>Vault &amp; Modes</span>
         </button>
         <button type="button" class="nav-tab" data-view="policy">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="4" y1="21" x2="4" y2="14" />
-            <line x1="4" y1="10" x2="4" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12" y2="3" />
-            <line x1="20" y1="21" x2="20" y2="16" />
-            <line x1="20" y1="12" x2="20" y2="3" />
-            <line x1="2" y1="14" x2="6" y2="14" />
-            <line x1="10" y1="8" x2="14" y2="8" />
-            <line x1="18" y1="16" x2="22" y2="16" />
+            <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+            <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+            <line x1="2" y1="14" x2="6" y2="14" /><line x1="10" y1="8" x2="14" y2="8" /><line x1="18" y1="16" x2="22" y2="16" />
           </svg>
-          <span>Vault, Policy &amp; ERC-8004</span>
+          <span>Spending Rules &amp; Trust</span>
         </button>
         <button type="button" class="nav-tab" data-view="quarantine">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="11" width="18" height="11" rx="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          <span>Quarantine Queue</span>
+          <span>Pending Approvals</span>
           <span class="tab-badge" id="tab-quarantine-badge">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="mcp">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+          <span>AI Agents &amp; MCP</span>
         </button>
         <button type="button" class="nav-tab" data-view="audit">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
           </svg>
-          <span>On-Chain Audit Log</span>
+          <span>Payment History</span>
         </button>
         <button type="button" class="nav-tab" data-view="docs">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
           </svg>
-          <span>Documentation</span>
+          <span>Sandbox &amp; Docs</span>
         </button>
       </nav>
 
-      <!-- VIEW 1: LIVE AGENT & x402 EXECUTION LAB -->
-      <section class="view-panel" id="view-agent">
+      <!-- VIEW 1: PERSONAL VAULT LIQUIDITY, PAYMENT MODES & KILL-SWITCH -->
+      <section class="view-panel" id="view-vault">
         <div class="panel-grid panel-grid-2">
+          <!-- Deposit & Withdraw -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Autonomous Agent &amp; HTTP 402 (x402) Execution</h2>
+                <h2>Personal Vault Liquidity (<code>tUSD8</code>)</h2>
                 <p class="card-desc">
-                  Broadcasts live transactions on QDay Aevum (44005) via the scoped ephemeral session key
-                  (<code id="agent-key-inline">—</code> · <span id="agent-gas-inline" class="mono">— tQDAY</span> gas, 0 tUSD8).
+                  Deposit and withdraw 6-decimal <code>tUSD8</code> on QDay Aevum. Funds stay isolated inside your personal smart vault contract.
                 </p>
-              </div>
-            </div>
-
-            <div class="scenario-list">
-              <!-- Scenario 1: Trusted x402 -->
-              <div class="scenario-card">
-                <div class="scenario-top">
-                  <h3>Trusted x402 Paid API Settlement</h3>
-                  <span class="pill pill-success">Autonomous Settle</span>
-                </div>
-                <p class="muted">
-                  Requests <code>/api/x402/trusted</code>, receives HTTP <code>402</code>, settles
-                  <strong id="trusted-price-label">0.10 tUSD8</strong> to the verified merchant (ERC-8004
-                  score <strong id="trusted-score-inline">—</strong>/100), and unlocks the live QDay telemetry payload.
-                </p>
-                <div class="scenario-actions">
-                  <button type="button" id="btn-run-trusted" class="btn btn-primary">
-                    Approve Intent &amp; Execute Trusted x402
-                  </button>
-                </div>
-              </div>
-
-              <!-- Scenario 2: Untrusted x402 Quarantine -->
-              <div class="scenario-card">
-                <div class="scenario-top">
-                  <h3>Untrusted x402 Endpoint (Quarantine Escrow)</h3>
-                  <span class="pill pill-warning">Quarantine Escrow</span>
-                </div>
-                <p class="muted">
-                  Requests <code>/api/x402/untrusted</code>, detects an ERC-8004 score
-                  (<strong id="untrusted-score-inline">—</strong>/100) below policy minimum, and escrows
-                  <strong id="untrusted-price-label">0.10 tUSD8</strong> on-chain without transferring funds.
-                </p>
-                <div class="scenario-actions">
-                  <button type="button" id="btn-run-untrusted" class="btn btn-amber">
-                    Approve Intent &amp; Execute Untrusted x402
-                  </button>
-                </div>
-              </div>
-
-              <!-- Scenario 3: Indirect Prompt Injection -->
-              <div class="scenario-card">
-                <div class="scenario-top">
-                  <h3>Prompt-Injection Defense (<code>IntentMismatch</code>)</h3>
-                  <span class="pill pill-danger">On-Chain Revert</span>
-                </div>
-                <p class="muted">
-                  Owner approves a legitimate task intent (<code id="inject-price-label">0.10 tUSD8</code> to Trusted Merchant), then an injected payload attempts to hijack the recipient or inflate the amount 10x. Reverts deterministically on QDay Aevum.
-                </p>
-                <div class="scenario-actions">
-                  <button type="button" id="btn-run-inject-recipient" class="btn btn-danger-outline">
-                    Test Recipient Hijack
-                  </button>
-                  <button type="button" id="btn-run-inject-amount" class="btn btn-danger-outline">
-                    Test 10x Amount Inflation
-                  </button>
-                </div>
-              </div>
-
-              <!-- Scenario 4: Velocity Cooldown -->
-              <div class="scenario-card">
-                <div class="scenario-top">
-                  <h3>Velocity Circuit Breaker (<code>CooldownActive</code>)</h3>
-                  <span class="pill pill-subtle">Velocity Guard</span>
-                </div>
-                <p class="muted">
-                  Immediately dispatches a follow-up live payment inside the active cooldown window
-                  (<strong id="cooldown-policy-inline">—</strong>s) to verify deterministic on-chain rate limiting.
-                </p>
-                <div class="scenario-actions">
-                  <button type="button" id="btn-run-velocity" class="btn btn-ghost">
-                    Trigger Cooldown Breaker Now
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Live Execution Trace & x402 Inspector -->
-          <div class="card trace-card">
-            <div class="card-header">
-              <div>
-                <h2>Live x402 &amp; Firewall Execution Trace</h2>
-                <p class="card-desc">
-                  Inspect live HTTP 402/200 headers, QDay Aevum receipts, decoded Solidity custom errors, and unlocked payloads.
-                </p>
-              </div>
-              <button type="button" id="btn-clear-trace" class="btn btn-ghost btn-sm">Clear</button>
-            </div>
-
-            <div id="agent-trace-summary" class="trace-summary">
-              <p class="muted">
-                Connect the Vault Owner wallet for live intent approval and run any scenario on the left to inspect the real QDay Aevum execution trace.
-              </p>
-            </div>
-
-            <div class="code-panel">
-              <div class="code-panel-header">
-                <span>Live Protocol &amp; On-Chain Payload</span>
-                <a id="trace-explorer-link" class="mono-link" target="_blank" rel="noopener noreferrer" hidden>
-                  <span>Explorer Tx</span>
-                </a>
-              </div>
-              <pre id="agent-trace-json" class="code-block">Awaiting live execution...</pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 2: POLICY, VAULT, INTENT & ERC-8004 CONTROLS -->
-      <section class="view-panel" id="view-policy" hidden>
-        <div class="panel-grid panel-grid-2">
-          <!-- Vault Liquidity + Emergency Kill-Switch -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2>Vault tUSD8 Liquidity &amp; Kill-Switch</h2>
-                <p class="card-desc">Owner-only ERC-20 deposits, unreserved withdrawals (6 decimals), and single-tx session revocation.</p>
               </div>
             </div>
 
             <div class="split-forms">
               <form id="form-deposit" class="stack-form" novalidate>
                 <div class="field">
-                  <label for="input-deposit-amount">Deposit tUSD8 into Vault</label>
-                  <span id="deposit-hint" class="hint">6-decimal precision (e.g. 1.00). Requests allowance if required.</span>
+                  <label for="input-deposit-amount">Deposit tUSD8</label>
+                  <span id="deposit-hint" class="hint">6-decimal precision (e.g. 5.00).</span>
                   <input
                     id="input-deposit-amount"
                     type="number"
                     step="0.000001"
                     min="0.000001"
                     required
-                    placeholder="1.00"
+                    placeholder="5.00"
                     aria-describedby="deposit-hint"
                     data-error="deposit-error"
                   />
@@ -367,20 +331,26 @@
                     <span>Enter a positive tUSD8 amount (min 0.000001).</span>
                   </div>
                 </div>
-                <button type="submit" class="btn btn-primary">Approve &amp; Deposit tUSD8</button>
+
+                <label class="checkbox-row" for="input-use-permit">
+                  <input type="checkbox" id="input-use-permit" checked />
+                  <span>Use 1-step EIP-2612 Permit signature (saves separate approve tx)</span>
+                </label>
+
+                <button type="submit" class="btn btn-primary">Deposit tUSD8 into My Vault</button>
               </form>
 
               <form id="form-withdraw" class="stack-form" novalidate>
                 <div class="field">
                   <label for="input-withdraw-amount">Withdraw Unreserved tUSD8</label>
-                  <span id="withdraw-hint" class="hint">Excludes liquidity currently reserved in Quarantine Escrow.</span>
+                  <span id="withdraw-hint" class="hint">Funds currently held in Pending Approvals remain reserved until resolved.</span>
                   <input
                     id="input-withdraw-amount"
                     type="number"
                     step="0.000001"
                     min="0.000001"
                     required
-                    placeholder="0.50"
+                    placeholder="1.00"
                     aria-describedby="withdraw-hint"
                     data-error="withdraw-error"
                   />
@@ -389,7 +359,7 @@
                     <span>Enter a positive tUSD8 amount to withdraw.</span>
                   </div>
                 </div>
-                <button type="submit" class="btn btn-ghost">Withdraw to Owner</button>
+                <button type="submit" class="btn btn-ghost">Withdraw to My Wallet</button>
               </form>
             </div>
 
@@ -397,36 +367,98 @@
 
             <div class="kill-switch-box">
               <div class="kill-switch-copy">
-                <h3 class="danger-heading">Emergency Kill-Switch</h3>
+                <h3 class="danger-heading">Emergency Agent Kill-Switch</h3>
                 <p class="muted">
-                  Disables the active agent session key on-chain in one transaction (<code>emergencyRevoke</code>), halting all autonomous payments immediately.
+                  Immediately disables all active agent session keys on your vault in a single on-chain transaction (<code>emergencyRevokeAll</code>).
                 </p>
               </div>
               <button type="button" id="btn-open-kill-switch" class="btn btn-danger">
-                Emergency Revoke Session
+                Revoke All Sessions
               </button>
             </div>
           </div>
 
-          <!-- Session Policy Configuration -->
+          <!-- Payment Mode Selector -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Scoped Session Policy (<code>configureSession</code>)</h2>
-                <p class="card-desc">Configure deterministic on-chain velocity cooldown, spending caps, and ERC-8004 reputation floor.</p>
+                <h2>Vault Payment Execution Mode</h2>
+                <p class="card-desc">
+                  Enforced deterministically inside <code>WardGateVaultV2.sol</code> before any token transfer can occur.
+                </p>
+              </div>
+            </div>
+
+            <div class="mode-cards-stack" role="group" aria-label="Select Vault Payment Mode">
+              <div class="mode-option-card" id="mode-card-auto">
+                <div class="scenario-top">
+                  <div>
+                    <h3>Automatic Payment Mode</h3>
+                    <span class="strip-label">Policy-Bounded Autonomous Settlement</span>
+                  </div>
+                  <span class="pill pill-success" id="badge-mode-auto">Active</span>
+                </div>
+                <p class="muted">
+                  Payments settle automatically in <code>tUSD8</code> only when they satisfy per-tx, daily, weekly, and monthly limits, stay within your auto-approve ceiling, and target an allowlisted or verified high-trust ERC-8004 counterparty. Low-trust or above-ceiling requests hold safely in Pending Approvals.
+                </p>
+                <button type="button" id="btn-set-mode-auto" class="btn btn-ghost btn-sm">
+                  Activate Automatic Mode
+                </button>
+              </div>
+
+              <div class="mode-option-card" id="mode-card-manual">
+                <div class="scenario-top">
+                  <div>
+                    <h3>Manual Approval Mode</h3>
+                    <span class="strip-label">100% Human-in-the-Loop Escrow</span>
+                  </div>
+                  <span class="pill pill-subtle" id="badge-mode-manual">Inactive</span>
+                </div>
+                <p class="muted">
+                  Every single agent payment request—regardless of counterparty trust score or allowlist status—remains pending on-chain until you explicitly click <strong>Approve</strong> or <strong>Reject</strong> in the Pending Approvals tab. The trust model never auto-executes payments in Manual mode.
+                </p>
+                <button type="button" id="btn-set-mode-manual" class="btn btn-amber btn-sm">
+                  Activate Manual Approval Mode
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: SPENDING LIMITS, ALLOWLIST/DENYLIST & ERC-8004 V2 TRUST -->
+      <section class="view-panel" id="view-policy" hidden>
+        <div class="panel-grid panel-grid-2">
+          <!-- Multi-Window Spending Rules -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Automated Spending Limits &amp; Session Rules</h2>
+                <p class="card-desc">
+                  Configure per-payment, daily (24h), weekly (7d), and monthly (30d) caps in <code>tUSD8</code> for any agent session key.
+                </p>
               </div>
             </div>
 
             <form id="form-session-policy" class="stack-form" novalidate>
               <div class="field">
-                <label for="input-session-key">Agent Session Key Address</label>
-                <span id="session-key-hint" class="hint">42-character 0x EVM address of the scoped agent signer.</span>
+                <div class="label-with-action">
+                  <label for="input-session-key">Target Agent Session Key Address</label>
+                  <button type="button" id="btn-generate-session-key" class="btn btn-ghost btn-xs">
+                    Generate Fresh Key
+                  </button>
+                </div>
+                <span id="session-key-hint" class="hint">Select an existing vault session or paste/generate a 42-char 0x address.</span>
+                <select id="select-existing-session" class="select-control mono" aria-label="Existing vault session keys">
+                  <option value="">— Custom / New Session Key —</option>
+                </select>
                 <input
                   id="input-session-key"
                   type="text"
                   class="mono"
                   required
                   pattern="0x[a-fA-F0-9]{40}"
+                  placeholder="0x..."
                   aria-describedby="session-key-hint"
                   data-error="session-key-error"
                 />
@@ -438,13 +470,14 @@
 
               <div class="form-row-2">
                 <div class="field">
-                  <label for="input-max-per-tx">Max Per Tx (tUSD8)</label>
-                  <span id="max-tx-hint" class="hint">Single transaction ceiling</span>
+                  <label for="input-max-per-tx">Max Per Payment (tUSD8)</label>
+                  <span id="max-tx-hint" class="hint">Hard revert above this amount</span>
                   <input
                     id="input-max-per-tx"
                     type="number"
                     step="0.01"
                     min="0.000001"
+                    value="5.00"
                     required
                     aria-describedby="max-tx-hint"
                     data-error="max-tx-error"
@@ -456,20 +489,80 @@
                 </div>
 
                 <div class="field">
-                  <label for="input-daily-cap">Rolling 24h Daily Cap (tUSD8)</label>
-                  <span id="daily-cap-hint" class="hint">Must be greater than or equal to Max Per Tx</span>
+                  <label for="input-auto-approve-max">Auto-Approve Ceiling (tUSD8)</label>
+                  <span id="auto-max-hint" class="hint">Above this holds for review (&lt;= Max/Tx)</span>
+                  <input
+                    id="input-auto-approve-max"
+                    type="number"
+                    step="0.01"
+                    min="0.000001"
+                    value="1.00"
+                    required
+                    aria-describedby="auto-max-hint"
+                    data-error="auto-max-error"
+                  />
+                  <div id="auto-max-error" class="error-msg">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span>Enter a positive ceiling (&lt;= Max Per Payment).</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-row-3">
+                <div class="field">
+                  <label for="input-daily-cap">Daily Cap · 24h (tUSD8)</label>
+                  <span id="daily-cap-hint" class="hint">0 = unlimited</span>
                   <input
                     id="input-daily-cap"
                     type="number"
                     step="0.01"
-                    min="0.000001"
+                    min="0"
+                    value="15.00"
                     required
                     aria-describedby="daily-cap-hint"
                     data-error="daily-cap-error"
                   />
                   <div id="daily-cap-error" class="error-msg">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span>Enter a valid daily cap (&gt;= Max Per Tx).</span>
+                    <span>Must be 0 or &gt;= Max/Tx.</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="input-weekly-cap">Weekly Cap · 7d (tUSD8)</label>
+                  <span id="weekly-cap-hint" class="hint">0 = unlimited</span>
+                  <input
+                    id="input-weekly-cap"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value="50.00"
+                    required
+                    aria-describedby="weekly-cap-hint"
+                    data-error="weekly-cap-error"
+                  />
+                  <div id="weekly-cap-error" class="error-msg">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span>Must be 0 or &gt;= Daily Cap.</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="input-monthly-cap">Monthly Cap · 30d (tUSD8)</label>
+                  <span id="monthly-cap-hint" class="hint">0 = unlimited</span>
+                  <input
+                    id="input-monthly-cap"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value="150.00"
+                    required
+                    aria-describedby="monthly-cap-hint"
+                    data-error="monthly-cap-error"
+                  />
+                  <div id="monthly-cap-error" class="error-msg">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span>Must be 0 or &gt;= Weekly Cap.</span>
                   </div>
                 </div>
               </div>
@@ -477,12 +570,13 @@
               <div class="form-row-3">
                 <div class="field">
                   <label for="input-cooldown">Cooldown (sec)</label>
-                  <span id="cooldown-hint" class="hint">Minimum interval</span>
+                  <span id="cooldown-hint" class="hint">Min interval</span>
                   <input
                     id="input-cooldown"
                     type="number"
                     min="0"
                     step="1"
+                    value="10"
                     required
                     aria-describedby="cooldown-hint"
                     data-error="cooldown-error"
@@ -494,27 +588,28 @@
                 </div>
 
                 <div class="field">
-                  <label for="input-min-rep">Min ERC-8004 Score</label>
-                  <span id="min-rep-hint" class="hint">Scale 0–100</span>
+                  <label for="input-min-rep">Min Trust Score</label>
+                  <span id="min-rep-hint" class="hint">Scale 0–100 (default 70)</span>
                   <input
                     id="input-min-rep"
                     type="number"
                     min="0"
                     max="100"
                     step="1"
+                    value="70"
                     required
                     aria-describedby="min-rep-hint"
                     data-error="min-rep-error"
                   />
                   <div id="min-rep-error" class="error-msg">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span>Must be between 0 and 100.</span>
+                    <span>Must be 0–100.</span>
                   </div>
                 </div>
 
                 <div class="field">
                   <label for="input-expiry-days">Validity (Days)</label>
-                  <span id="expiry-hint" class="hint">Expiration window</span>
+                  <span id="expiry-hint" class="hint">Session duration</span>
                   <input
                     id="input-expiry-days"
                     type="number"
@@ -533,116 +628,41 @@
                 </div>
               </div>
 
-              <button type="submit" class="btn btn-primary">Save Session Policy On-Chain</button>
-            </form>
-          </div>
-
-          <!-- Cryptographic Intent Binding Studio -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2>Cryptographic Intent Binding (<code>approveIntent</code>)</h2>
-                <p class="card-desc">
-                  Pre-approve single-use <code>keccak256(abi.encode(taskId, recipient, amount))</code> commitments prior to agent execution.
-                </p>
-              </div>
-            </div>
-
-            <form id="form-intent" class="stack-form" novalidate>
-              <div class="field">
-                <label for="input-intent-task">Task Label or 32-Byte taskId</label>
-                <span id="intent-task-hint" class="hint">Plain text labels hash via ethers.id(label); 32-byte 0x hex strings pass directly.</span>
-                <input
-                  id="input-intent-task"
-                  type="text"
-                  required
-                  placeholder="research-api-task-001"
-                  aria-describedby="intent-task-hint"
-                  data-error="intent-task-error"
-                />
-                <div id="intent-task-error" class="error-msg">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  <span>Provide a task label or 32-byte hex taskId.</span>
-                </div>
-              </div>
-
-              <div class="form-row-2">
-                <div class="field">
-                  <label for="input-intent-recipient">Approved Recipient</label>
-                  <span id="intent-rec-hint" class="hint">Target merchant EVM address</span>
-                  <input
-                    id="input-intent-recipient"
-                    type="text"
-                    class="mono"
-                    required
-                    pattern="0x[a-fA-F0-9]{40}"
-                    aria-describedby="intent-rec-hint"
-                    data-error="intent-rec-error"
-                  />
-                  <div id="intent-rec-error" class="error-msg">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span>Enter a valid 0x address.</span>
-                  </div>
-                </div>
-
-                <div class="field">
-                  <label for="input-intent-amount">Exact Approved Amount (tUSD8)</label>
-                  <span id="intent-amt-hint" class="hint">Any mismatch reverts with IntentMismatch</span>
-                  <input
-                    id="input-intent-amount"
-                    type="number"
-                    step="0.000001"
-                    min="0.000001"
-                    value="0.10"
-                    required
-                    aria-describedby="intent-amt-hint"
-                    data-error="intent-amt-error"
-                  />
-                  <div id="intent-amt-error" class="error-msg">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span>Enter a positive tUSD8 amount.</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="intent-preview-box">
-                <div class="intent-preview-row">
-                  <span class="strip-label">Computed bytes32 taskId</span>
-                  <code id="preview-task-id" class="mono-wrap">—</code>
-                </div>
-                <div class="intent-preview-row">
-                  <span class="strip-label">Computed intentHash</span>
-                  <code id="preview-intent-hash" class="mono-wrap">—</code>
-                </div>
-                <div class="intent-preview-row intent-preview-inline">
-                  <span class="strip-label">Live On-Chain Status</span>
-                  <span id="preview-intent-status" class="pill">—</span>
-                </div>
+              <div class="checkbox-stack">
+                <label class="checkbox-row" for="input-allowlist-only">
+                  <input type="checkbox" id="input-allowlist-only" />
+                  <span>Restrict agent strictly to my Vault Allowlist (hard-reverts unknown recipients)</span>
+                </label>
+                <label class="checkbox-row" for="input-require-intent">
+                  <input type="checkbox" id="input-require-intent" />
+                  <span>Require pre-approved cryptographic <code>intentHash</code> per task</span>
+                </label>
               </div>
 
               <div class="button-row">
-                <button type="submit" class="btn btn-primary">Approve Intent On-Chain</button>
-                <button type="button" id="btn-exec-direct-intent" class="btn btn-secondary-accent">
-                  Execute via Agent
+                <button type="submit" class="btn btn-primary">Save Session Rules On-Chain</button>
+                <button type="button" id="btn-revoke-single-session" class="btn btn-danger-outline">
+                  Revoke This Key
                 </button>
-                <button type="button" id="btn-revoke-intent" class="btn btn-ghost">Revoke Intent</button>
               </div>
             </form>
           </div>
 
-          <!-- ERC-8004 Identity & Reputation Registry -->
+          <!-- Counterparty Allowlist/Denylist + Sybil-Hardened ERC-8004 v2 -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>ERC-8004 Identity &amp; Reputation Registry</h2>
-                <p class="card-desc">Inspect live on-chain ERC-721 merchant identities and manage 0–100 counterparty trust scores.</p>
+                <h2>Counterparty Rules &amp; ERC-8004 v2 Trust Inspector</h2>
+                <p class="card-desc">
+                  Manage your vault's personal Allowlist/Denylist and inspect Sybil-hardened on-chain reputation (unattested identities are capped at &lt;= 65/100).
+                </p>
               </div>
             </div>
 
             <form id="form-erc8004-lookup" class="stack-form" novalidate>
               <div class="field">
-                <label for="input-rep-address">Merchant / Agent Address</label>
-                <span id="rep-addr-hint" class="hint">Select a preset counterparty below or inspect any EVM address.</span>
+                <label for="input-rep-address">Counterparty / Merchant Address</label>
+                <span id="rep-addr-hint" class="hint">Inspect trust breakdown and vault allowlist/denylist state.</span>
                 <div class="input-with-actions">
                   <input
                     id="input-rep-address"
@@ -660,48 +680,68 @@
                   <span>Enter a valid 42-character 0x address.</span>
                 </div>
               </div>
+
               <div class="quick-fill-row">
-                <button type="button" id="btn-fill-trusted" class="btn btn-ghost btn-xs">Trusted Merchant</button>
-                <button type="button" id="btn-fill-untrusted" class="btn btn-ghost btn-xs">Untrusted Merchant</button>
-                <button type="button" id="btn-fill-attacker" class="btn btn-ghost btn-xs">Unregistered Target</button>
+                <button type="button" id="btn-fill-trusted" class="btn btn-ghost btn-xs">Testbed Attested Oracle</button>
+                <button type="button" id="btn-fill-untrusted" class="btn btn-ghost btn-xs">Testbed Unattested Endpoint</button>
+                <button type="button" id="btn-fill-attacker" class="btn btn-ghost btn-xs">Unregistered Address</button>
               </div>
             </form>
 
             <div id="erc8004-result" class="rep-result-box">
               <div class="rep-stat">
-                <span class="strip-label">Registered</span>
-                <strong id="rep-registered">—</strong>
+                <span class="strip-label">Trust Tier</span>
+                <strong id="rep-tier">—</strong>
               </div>
               <div class="rep-stat">
-                <span class="strip-label">ERC-721 Agent ID</span>
-                <strong id="rep-agent-id" class="mono">—</strong>
-              </div>
-              <div class="rep-stat">
-                <span class="strip-label">Trust Score</span>
+                <span class="strip-label">Effective Score</span>
                 <strong id="rep-score" class="mono">—</strong>
               </div>
               <div class="rep-stat">
-                <span class="strip-label">Feedback Count</span>
-                <strong id="rep-feedback" class="mono">—</strong>
+                <span class="strip-label">Attested / Community</span>
+                <strong id="rep-breakdown" class="mono">—</strong>
+              </div>
+              <div class="rep-stat">
+                <span class="strip-label">Verified Payers</span>
+                <strong id="rep-payers" class="mono">—</strong>
+              </div>
+              <div class="rep-stat">
+                <span class="strip-label">Settled Volume</span>
+                <strong id="rep-volume" class="mono">—</strong>
+              </div>
+              <div class="rep-stat">
+                <span class="strip-label">Your Vault Rule</span>
+                <strong id="rep-vault-rule">—</strong>
               </div>
               <div class="rep-uri-row">
-                <span class="strip-label">Metadata URI</span>
+                <span class="strip-label">ERC-8004 Metadata URI</span>
                 <code id="rep-uri" class="mono-wrap">—</code>
               </div>
             </div>
 
+            <div class="button-row">
+              <button type="button" id="btn-allowlist-toggle" class="btn btn-secondary-accent btn-xs">
+                Allowlist on My Vault
+              </button>
+              <button type="button" id="btn-denylist-toggle" class="btn btn-danger-outline btn-xs">
+                Denylist on My Vault
+              </button>
+            </div>
+
+            <hr class="divider" />
+
             <form id="form-erc8004-update" class="stack-form" novalidate>
               <div class="form-row-2">
                 <div class="field">
-                  <label for="input-rep-score">New Trust Score (0–100)</label>
-                  <span id="rep-score-hint" class="hint">Owner or Attestor score</span>
+                  <label for="input-rep-score">Feedback / Attestation Score (0–100)</label>
+                  <span id="rep-score-hint" class="hint">Feedback requires &gt;= 0.05 tUSD8 verified settlement</span>
                   <input
                     id="input-rep-score"
                     type="number"
                     min="0"
                     max="100"
                     step="1"
-                    value="92"
+                    value="90"
                     required
                     aria-describedby="rep-score-hint"
                     data-error="rep-score-error"
@@ -713,8 +753,8 @@
                 </div>
 
                 <div class="field">
-                  <label for="input-rep-uri">Identity Metadata URI (https:// or ipfs://)</label>
-                  <span id="rep-uri-hint" class="hint">ERC-8004 registration JSON URI</span>
+                  <label for="input-rep-uri">Identity Metadata URI</label>
+                  <span id="rep-uri-hint" class="hint">Used when registering an ERC-8004 identity</span>
                   <input
                     id="input-rep-uri"
                     type="text"
@@ -726,12 +766,14 @@
               </div>
 
               <div class="button-row">
-                <button type="submit" class="btn btn-primary btn-sm">Set On-Chain Score</button>
-                <button type="button" id="btn-give-feedback" class="btn btn-secondary-accent btn-sm">
-                  Submit Client Feedback
+                <button type="button" id="btn-give-feedback" class="btn btn-primary btn-sm">
+                  Submit Verified Feedback
                 </button>
                 <button type="button" id="btn-register-identity" class="btn btn-ghost btn-sm">
-                  Register ERC-8004 Identity
+                  Register Identity
+                </button>
+                <button type="submit" class="btn btn-ghost btn-sm" title="Authorized Protocol Attestors Only">
+                  Set Attested Score
                 </button>
               </div>
             </form>
@@ -739,14 +781,14 @@
         </div>
       </section>
 
-      <!-- VIEW 3: LIVE QUARANTINE QUEUE MANAGER -->
+      <!-- VIEW 3: PENDING APPROVALS & QUARANTINE QUEUE -->
       <section class="view-panel" id="view-quarantine" hidden>
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 id="quarantine-table-caption">On-Chain Quarantine Escrow Queue</h2>
+              <h2 id="quarantine-table-caption">Pending Approvals &amp; Quarantine Escrow Queue</h2>
               <p class="card-desc">
-                Payments targeting counterparties below <code>minReputationScore</code> remain reserved in vault escrow until explicit Vault Owner approval or rejection.
+                All payments held by Manual Approval Mode, Low ERC-8004 Trust Score, or Auto-Approve Ceiling on your active vault. Rejecting an item immediately refunds its reserved spending window budget.
               </p>
             </div>
             <button type="button" id="btn-refresh-quarantine" class="btn btn-ghost btn-sm">Refresh Queue</button>
@@ -761,18 +803,17 @@
             <table class="data-table quarantine-table">
               <thead>
                 <tr>
-                  <th scope="col">Queue ID</th>
-                  <th scope="col">Recipient</th>
-                  <th scope="col">ERC-8004 Score</th>
-                  <th scope="col">Amount (tUSD8)</th>
-                  <th scope="col">Session Key</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Owner Action</th>
+                  <th scope="col">ID</th>
+                  <th scope="col">Hold Reason</th>
+                  <th scope="col">Agent &amp; Context</th>
+                  <th scope="col">Recipient &amp; Trust</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Owner Decision</th>
                 </tr>
               </thead>
               <tbody id="quarantine-tbody">
                 <tr>
-                  <td colspan="7" class="empty-cell">Loading live quarantine queue from QDay Aevum...</td>
+                  <td colspan="6" class="empty-cell">Connect your wallet and select a vault to inspect pending approvals.</td>
                 </tr>
               </tbody>
             </table>
@@ -780,7 +821,7 @@
 
           <div id="quarantine-unlock-box" class="unlock-box" hidden>
             <div>
-              <strong>Quarantine Payment Approved On-Chain</strong>
+              <strong>Pending Payment Approved &amp; Settled On-Chain</strong>
               <p class="muted" id="quarantine-unlock-detail"></p>
             </div>
             <button type="button" id="btn-verify-quarantine-unlock" class="btn btn-primary btn-sm">
@@ -790,22 +831,151 @@
         </div>
       </section>
 
-      <!-- VIEW 4: LIVE ON-CHAIN AUDIT LOG -->
+      <!-- VIEW 4: AI AGENTS & STREAMABLE HTTP MCP INTEGRATION -->
+      <section class="view-panel" id="view-mcp" hidden>
+        <div class="panel-grid panel-grid-2">
+          <!-- Guided 30-Second MCP Pairing -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Connect AI Agent via MCP (Zero Private-Key Exposure)</h2>
+                <p class="card-desc">
+                  Pair Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP agents directly to your vault. Your main wallet key never leaves your wallet; the scoped session key is split-secret wrapped (<code>HKDF-SHA256 + AES-256-GCM</code>).
+                </p>
+              </div>
+            </div>
+
+            <form id="form-connect-mcp" class="stack-form" novalidate>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="input-mcp-name">Agent Name</label>
+                  <span id="mcp-name-hint" class="hint">Displayed in Pending Approvals &amp; History</span>
+                  <input
+                    id="input-mcp-name"
+                    type="text"
+                    required
+                    value="Cursor / Claude MCP Agent"
+                    aria-describedby="mcp-name-hint"
+                    data-error="mcp-name-error"
+                  />
+                  <div id="mcp-name-error" class="error-msg">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span>Provide an agent label.</span>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="select-mcp-custody">Key Architecture</label>
+                  <span class="hint">Remote HTTP MCP (recommended) or local key</span>
+                  <select id="select-mcp-custody" class="select-control">
+                    <option value="envelope">Remote HTTP MCP (Split-Secret Encrypted)</option>
+                    <option value="self_custody">Self-Custody Local EIP-712 Signer</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="input-mcp-max-tx">Max Per Payment (tUSD8)</label>
+                  <input id="input-mcp-max-tx" type="number" step="0.01" min="0.000001" value="1.00" required />
+                </div>
+                <div class="field">
+                  <label for="input-mcp-auto-max">Auto-Approve Ceiling (tUSD8)</label>
+                  <input id="input-mcp-auto-max" type="number" step="0.01" min="0.000001" value="0.50" required />
+                </div>
+              </div>
+
+              <div class="form-row-3">
+                <div class="field">
+                  <label for="input-mcp-daily">Daily Cap (tUSD8)</label>
+                  <input id="input-mcp-daily" type="number" step="0.01" min="0" value="5.00" required />
+                </div>
+                <div class="field">
+                  <label for="input-mcp-weekly">Weekly Cap (tUSD8)</label>
+                  <input id="input-mcp-weekly" type="number" step="0.01" min="0" value="20.00" required />
+                </div>
+                <div class="field">
+                  <label for="input-mcp-monthly">Monthly Cap (tUSD8)</label>
+                  <input id="input-mcp-monthly" type="number" step="0.01" min="0" value="60.00" required />
+                </div>
+              </div>
+
+              <div class="form-row-3">
+                <div class="field">
+                  <label for="input-mcp-cooldown">Cooldown (sec)</label>
+                  <input id="input-mcp-cooldown" type="number" step="1" min="0" value="5" required />
+                </div>
+                <div class="field">
+                  <label for="input-mcp-min-rep">Min Trust (0–100)</label>
+                  <input id="input-mcp-min-rep" type="number" step="1" min="0" max="100" value="70" required />
+                </div>
+                <div class="field">
+                  <label for="input-mcp-days">Expiry (Days)</label>
+                  <input id="input-mcp-days" type="number" step="1" min="1" max="365" value="14" required />
+                </div>
+              </div>
+
+              <button type="submit" id="btn-create-mcp-agent" class="btn btn-primary">
+                Authorize On-Chain &amp; Generate MCP Config
+              </button>
+            </form>
+          </div>
+
+          <!-- Active MCP Connections & Server Info -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="mcp-table-caption">Paired MCP Agent Connections</h2>
+                <p class="card-desc">
+                  Streamable HTTP MCP endpoint: <code id="mcp-server-url-inline" class="mono">/api/mcp</code>. Revoke tokens instantly off-chain (&lt;50ms) or kill sessions on-chain.
+                </p>
+              </div>
+              <button type="button" id="btn-refresh-agents" class="btn btn-ghost btn-sm">Refresh</button>
+            </div>
+
+            <div
+              tabindex="0"
+              role="region"
+              aria-labelledby="mcp-table-caption"
+              class="table-wrapper"
+            >
+              <table class="data-table mcp-agents-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Agent</th>
+                    <th scope="col">Session Key</th>
+                    <th scope="col">Token</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="mcp-agents-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Sign in (SIWE) to view and manage paired MCP agents for your vault.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: ISOLATED PER-VAULT PAYMENT HISTORY & SECURITY AUDIT -->
       <section class="view-panel" id="view-audit" hidden>
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 id="audit-table-caption">Live On-Chain Audit Log &amp; Security Telemetry</h2>
+              <h2 id="audit-table-caption">Isolated Vault Payment History &amp; On-Chain Audit Log</h2>
               <p class="card-desc">
-                Real-time contract events streamed from <code>https://rpc-test.qday.info</code> alongside decoded firewall revert records.
+                Strictly scoped to your selected WardGate smart vault on QDay Aevum (44005).
               </p>
             </div>
             <div class="filter-pills" role="group" aria-label="Filter audit events">
               <button type="button" class="filter-pill is-active" data-filter="all">All</button>
               <button type="button" class="filter-pill" data-filter="PaymentExecuted">Executed</button>
-              <button type="button" class="filter-pill" data-filter="PaymentQuarantined">Quarantined</button>
+              <button type="button" class="filter-pill" data-filter="PaymentQuarantined">Held / Quarantined</button>
               <button type="button" class="filter-pill" data-filter="SessionRevoked">Revoked</button>
-              <button type="button" class="filter-pill" data-filter="RevertTelemetry">Blocked Reverts</button>
+              <button type="button" class="filter-pill" data-filter="RevertTelemetry">Blocked</button>
             </div>
           </div>
 
@@ -826,7 +996,7 @@
               </thead>
               <tbody id="audit-tbody">
                 <tr>
-                  <td colspan="4" class="empty-cell">Streaming live events from QDay Aevum...</td>
+                  <td colspan="4" class="empty-cell">Select a personal vault to stream isolated on-chain events.</td>
                 </tr>
               </tbody>
             </table>
@@ -834,9 +1004,102 @@
         </div>
       </section>
 
-      <!-- VIEW 5: INTERACTIVE TECHNICAL DOCUMENTATION & MOTION DIAGRAMS -->
+      <!-- VIEW 6: INTERACTIVE SANDBOX TESTBED & TECHNICAL DOCUMENTATION -->
       <section class="view-panel docs-panel" id="view-docs" hidden>
-        <!-- Hero & Motion Control Bar -->
+        <!-- Clearly Labeled Interactive Sandbox Testbed -->
+        <div class="card sandbox-callout-card">
+          <div class="card-header">
+            <div>
+              <span class="pill pill-warning">Protocol Testbed · Reference x402 Endpoints</span>
+              <h2>Interactive x402 &amp; Firewall Verification Sandbox</h2>
+              <p class="card-desc">
+                Test live QDay Aevum settlements, Manual vs. Automatic holds, and deterministic firewall rejections against your personal vault using WardGate's hosted reference <code>/api/x402/trusted</code> and <code>/api/x402/untrusted</code> testbed endpoints. Paste an active <code>wg_mcp_...</code> token from the AI Agents tab to run live agent scenarios.
+              </p>
+            </div>
+            <button type="button" id="btn-clear-trace" class="btn btn-ghost btn-sm">Clear Trace</button>
+          </div>
+
+          <div class="panel-grid panel-grid-2">
+            <div class="stack-form">
+              <div class="field">
+                <label for="input-sandbox-mcp-token">Active Agent MCP Bearer Token (<code>wg_mcp_...</code>)</label>
+                <span class="hint">Used solely over HTTPS to authenticate your vault's scoped agent in this sandbox.</span>
+                <input
+                  id="input-sandbox-mcp-token"
+                  type="password"
+                  class="mono"
+                  placeholder="wg_mcp_..."
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="scenario-list">
+                <div class="scenario-card">
+                  <div class="scenario-top">
+                    <h3>1. Attested x402 API Call (<code>/api/x402/trusted</code>)</h3>
+                    <span class="pill pill-success">Live x402 v2</span>
+                  </div>
+                  <p class="muted">
+                    Pays <strong id="trusted-price-label">0.10 tUSD8</strong> to attested testbed oracle (score <strong id="trusted-score-inline">—</strong>/100). Settles &amp; unlocks HTTP 200 in Automatic mode, or holds in Queue in Manual mode.
+                  </p>
+                  <button type="button" id="btn-run-trusted" class="btn btn-primary btn-sm">
+                    Execute Trusted x402 Call
+                  </button>
+                </div>
+
+                <div class="scenario-card">
+                  <div class="scenario-top">
+                    <h3>2. Unattested x402 Endpoint (<code>/api/x402/untrusted</code>)</h3>
+                    <span class="pill pill-warning">Quarantine Hold</span>
+                  </div>
+                  <p class="muted">
+                    Targets unattested endpoint (score <strong id="untrusted-score-inline">—</strong>/100 &lt; 70 floor). Safely holds <strong id="untrusted-price-label">0.10 tUSD8</strong> in Pending Approvals without transferring funds.
+                  </p>
+                  <button type="button" id="btn-run-untrusted" class="btn btn-amber btn-sm">
+                    Execute Untrusted x402 Call
+                  </button>
+                </div>
+
+                <div class="scenario-card">
+                  <div class="scenario-top">
+                    <h3>3. Firewall Boundary &amp; Cooldown Probes</h3>
+                    <span class="pill pill-danger">Zero-Gas Preflight Block</span>
+                  </div>
+                  <p class="muted">
+                    Simulates a 100x amount-inflation prompt injection and rapid retry inside your cooldown window, halting at zero-gas <code>eth_call</code> preflight.
+                  </p>
+                  <div class="button-row">
+                    <button type="button" id="btn-run-inject-amount" class="btn btn-danger-outline btn-xs">
+                      Test 100x Amount Inflation
+                    </button>
+                    <button type="button" id="btn-run-velocity" class="btn btn-ghost btn-xs">
+                      Test Cooldown Breaker
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack-form">
+              <div id="agent-trace-summary" class="trace-summary">
+                <p class="muted">
+                  Pair an MCP agent in the AI Agents tab, paste its <code>wg_mcp_...</code> token, and trigger any testbed flow to inspect live HTTP 402/200 headers and QDay receipts.
+                </p>
+              </div>
+              <div class="code-panel">
+                <div class="code-panel-header">
+                  <span>Live Protocol &amp; On-Chain Trace</span>
+                  <a id="trace-explorer-link" class="mono-link" target="_blank" rel="noopener noreferrer" hidden>
+                    <span>Explorer Tx</span>
+                  </a>
+                </div>
+                <pre id="agent-trace-json" class="code-block">Awaiting sandbox execution...</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Architecture Documentation Hero & Motion Toggle -->
         <div class="card docs-hero">
           <div class="docs-hero-top">
             <div class="docs-brand-row">
@@ -848,12 +1111,10 @@
                 height="60"
               />
               <div>
-                <span class="pill pill-info">Technical Specification &amp; Live Reference</span>
-                <h2>WardGate Architecture &amp; Protocol Documentation</h2>
+                <span class="pill pill-info">WardGate v2 Architecture &amp; Security Reference</span>
+                <h2>Multi-User Smart Vaults, Sybil-Hardened ERC-8004 &amp; MCP</h2>
                 <p class="card-desc">
-                  Deterministic, zero-trust payment firewall and HTTP 402 (<code>x402</code> v2) gateway on
-                  <strong>QDay Aevum Testnet (Chain ID <code>44005</code> / <code>0xABE5</code>)</strong> settling in
-                  <strong><code>tUSD8</code> (6-decimal ERC-20, <code>1_000_000</code> = <code>1.00 tUSD8</code>)</strong>.
+                  Complete technical specification covering EIP-1167 isolated vaults, daily/weekly/monthly limits, Automatic vs. Manual modes, split-secret MCP authentication, and production vs. testbed boundaries on QDay Aevum (<code>44005</code>).
                 </p>
               </div>
             </div>
@@ -863,49 +1124,23 @@
           </div>
 
           <div class="docs-toc" aria-label="Documentation Sections">
-            <a href="#doc-sec-contracts" class="pill doc-jump">1. Live Contracts &amp; Network</a>
-            <a href="#doc-sec-firewall" class="pill doc-jump">2. 3-Layer Firewall</a>
-            <a href="#doc-sec-intent" class="pill doc-jump">3. Intent Binding</a>
-            <a href="#doc-sec-erc8004" class="pill doc-jump">4. ERC-8004 &amp; Quarantine</a>
-            <a href="#doc-sec-session" class="pill doc-jump">5. Session, Cooldown &amp; Kill-Switch</a>
-            <a href="#doc-sec-x402" class="pill doc-jump">6. Live x402 Protocol</a>
-            <a href="#doc-sec-errors" class="pill doc-jump">7. Solidity Error Reference</a>
+            <a href="#doc-sec-contracts" class="pill doc-jump">1. Contracts &amp; Production Matrix</a>
+            <a href="#doc-sec-firewall" class="pill doc-jump">2. Multi-User Vault Firewall</a>
+            <a href="#doc-sec-intent" class="pill doc-jump">3. EIP-712 &amp; Anti-Replay</a>
+            <a href="#doc-sec-erc8004" class="pill doc-jump">4. Sybil-Hardened ERC-8004 v2</a>
+            <a href="#doc-sec-session" class="pill doc-jump">5. Multi-Window Caps &amp; Modes</a>
+            <a href="#doc-sec-x402" class="pill doc-jump">6. MCP &amp; x402 Handshake</a>
           </div>
         </div>
 
-        <!-- 1. Live Network & Deployed Contracts Directory -->
+        <!-- 1. Contracts & Production Transparency Matrix -->
         <article class="card" id="doc-sec-contracts">
           <div class="card-header">
             <div>
-              <h2>1. Live QDay Aevum Network &amp; Deployed Contracts</h2>
+              <h2>1. Live QDay Aevum Contracts &amp; Production vs. Testbed Matrix</h2>
               <p class="card-desc">
-                WardGate uses zero external databases or persistent 24/7 servers—every balance, session policy, intent hash, ERC-8004 score, and quarantine entry lives directly on QDay Aevum.
+                Every user vault is an isolated EIP-1167 clone deployed by <code>WardGateVaultFactory</code> settling in official 6-decimal <code>tUSD8</code>.
               </p>
-            </div>
-          </div>
-
-          <div class="docs-meta-grid">
-            <div class="docs-meta-item">
-              <span class="strip-label">Network &amp; Chain ID</span>
-              <strong>QDay Aevum Testnet · <code>44005</code> (<code>0xABE5</code>)</strong>
-            </div>
-            <div class="docs-meta-item">
-              <span class="strip-label">JSON-RPC &amp; WebSocket</span>
-              <div><code>https://rpc-test.qday.info</code> · <code>wss://rpc-test.qday.info</code></div>
-            </div>
-            <div class="docs-meta-item">
-              <span class="strip-label">Native Gas &amp; Faucet</span>
-              <div>
-                <strong><code>tQDAY</code> (18 decimals)</strong> ·
-                <a href="https://faucet.qday.info/en" target="_blank" rel="noopener noreferrer" class="mono-link">
-                  <span>faucet.qday.info</span>
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                </a>
-              </div>
-            </div>
-            <div class="docs-meta-item">
-              <span class="strip-label">Compiler &amp; Stack</span>
-              <strong>Solidity <code>0.8.24</code> (Cancun) · Hardhat 3 · OpenZeppelin v5 · <code>ethers</code> v6</strong>
             </div>
           </div>
 
@@ -917,97 +1152,79 @@
           >
             <table class="data-table doc-contracts-table">
               <caption id="doc-contracts-caption" class="visually-hidden">
-                Deployed WardGate smart contracts and system addresses on QDay Aevum Testnet
+                WardGate smart contract directory on QDay Aevum Testnet
               </caption>
               <thead>
                 <tr>
                   <th scope="col">Component</th>
-                  <th scope="col">Role in Protocol</th>
+                  <th scope="col">Scope &amp; Classification</th>
                   <th scope="col">Live Address (Chain 44005)</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">WardGateVault</th>
-                  <td>Holds <code>tUSD8</code> deposits, enforces 6-step firewall, manages Quarantine Escrow</td>
-                  <td><code id="doc-addr-vault" class="mono-wrap">—</code></td>
+                  <th scope="row">WardGateVaultFactory</th>
+                  <td><strong>On-Chain Production:</strong> Deploys isolated per-user EIP-1167 smart vaults</td>
+                  <td><code id="doc-addr-factory" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-vault" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
-                      <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-vault">Copy</button>
+                      <a id="doc-link-factory" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
+                      <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-factory">Copy</button>
                     </div>
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">ERC8004Registry</th>
-                  <td>ERC-721 Agent Identity NFTs (<code>WG8004</code>) &amp; normalized <code>0–100</code> trust scores</td>
+                  <th scope="row">ERC8004RegistryV2</th>
+                  <td><strong>On-Chain Production:</strong> Sybil-hardened identity, attestation &amp; settlement-verified feedback</td>
                   <td><code id="doc-addr-registry" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-registry" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
+                      <a id="doc-link-registry" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
                       <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-registry">Copy</button>
                     </div>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">tUSD8 Stablecoin</th>
-                  <td>6-decimal ERC-20 settlement token (<code>1_000_000</code> units = <code>1.00 tUSD8</code>)</td>
+                  <td><strong>On-Chain Production:</strong> Official 6-decimal ERC-20 + EIP-2612 Permit token</td>
                   <td><code id="doc-addr-tusd8" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-tusd8" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
+                      <a id="doc-link-tusd8" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
                       <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-tusd8">Copy</button>
                     </div>
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">Agent Session Key</th>
-                  <td>Scoped ephemeral signer for <code>/api/agent/execute</code> (holds <code>tQDAY</code> gas only, <code>0 tUSD8</code>)</td>
-                  <td><code id="doc-addr-agent" class="mono-wrap">—</code></td>
+                  <th scope="row">Multicall3</th>
+                  <td><strong>On-Chain Production:</strong> Batches multi-user UI &amp; RPC snapshot reads in 1 call</td>
+                  <td><code id="doc-addr-multicall" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-agent" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
-                      <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-agent">Copy</button>
+                      <a id="doc-link-multicall" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
+                      <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-multicall">Copy</button>
                     </div>
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">Trusted x402 Merchant</th>
-                  <td>Recipient for <code>/api/x402/trusted</code> (ERC-8004 Identity #1, score <code id="doc-score-trusted">92</code>/100)</td>
+                  <th scope="row">Testbed Oracle (<code>/api/x402/trusted</code>)</th>
+                  <td><strong>Sandbox Reference Only:</strong> Hosted x402 v2 test endpoint (Attested Merchant)</td>
                   <td><code id="doc-addr-trusted" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-trusted" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
+                      <a id="doc-link-trusted" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
                       <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-trusted">Copy</button>
                     </div>
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">Untrusted x402 Merchant</th>
-                  <td>Recipient for <code>/api/x402/untrusted</code> (ERC-8004 Identity #2, score <code id="doc-score-untrusted">20</code>/100)</td>
+                  <th scope="row">Testbed Untrusted (<code>/api/x402/untrusted</code>)</th>
+                  <td><strong>Sandbox Reference Only:</strong> Hosted x402 v2 test endpoint (Unattested &lt;= 65)</td>
                   <td><code id="doc-addr-untrusted" class="mono-wrap">—</code></td>
                   <td>
                     <div class="button-row">
-                      <a id="doc-link-untrusted" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer">
-                        <span>Explorer</span>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                      </a>
+                      <a id="doc-link-untrusted" class="btn btn-ghost btn-xs" target="_blank" rel="noopener noreferrer"><span>Explorer</span></a>
                       <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-untrusted">Copy</button>
                     </div>
                   </td>
@@ -1017,165 +1234,144 @@
           </div>
         </article>
 
-        <!-- 2. Threat Model & 3-Layer Deterministic Firewall -->
+        <!-- 2. Multi-User Firewall Pipeline Diagram -->
         <article class="card doc-workflow-card" id="doc-sec-firewall">
           <div class="doc-split">
             <div class="doc-copy">
-              <span class="pill pill-info">Core Architecture</span>
-              <h2>2. Threat Model &amp; 3-Layer Deterministic Firewall</h2>
+              <span class="pill pill-info">Non-Custodial Multi-User Isolation</span>
+              <h2>2. EIP-1167 Smart Vaults &amp; 9-Step On-Chain Firewall</h2>
               <p class="muted">
-                Autonomous agents holding raw stablecoin keys face four failure modes that off-chain LLM filters cannot prevent:
-                <strong>indirect prompt injection</strong>, <strong>runaway retry loops</strong>,
-                <strong>untrusted x402 endpoints</strong>, and <strong>serverless key exposure</strong>.
-              </p>
-              <p class="muted">
-                <code>WardGateVault.executeAgentPayment(recipient, amount, taskId)</code> enforces six sequential checks inside a single atomic EVM call protected by OpenZeppelin <code>ReentrancyGuard</code> and <code>SafeERC20</code>:
+                Every user deploys a dedicated <code>WardGateVaultV2</code> clone (~62k gas via <code>Clones.cloneDeterministic</code>). Neither WardGate's servers nor AI agents ever receive the user's wallet private key.
               </p>
               <ol class="doc-steps">
-                <li><strong>Active &amp; Non-Expired Session:</strong> Requires <code>policy.active == true</code> and <code>block.timestamp &lt; policy.expiresAt</code> (else reverts <code>SessionInactiveOrExpired</code>).</li>
-                <li><strong>Velocity Cooldown:</strong> When <code>lastTxTimestamp != 0</code>, requires <code>block.timestamp &gt;= lastTxTimestamp + cooldownSeconds</code> (else reverts <code>CooldownActive</code>).</li>
-                <li><strong>Per-Transaction Ceiling:</strong> Requires <code>amount &lt;= policy.maxPerTx</code> (else reverts <code>ExceedsPerTxCap</code>).</li>
-                <li><strong>Rolling 24h Daily Cap:</strong> Auto-resets <code>spentToday = 0</code> when <code>block.timestamp &gt;= dayResetTimestamp</code> (<code>ROLLING_WINDOW = 24 hours</code>); requires <code>amount &lt;= dailyCap - spentToday</code> (else reverts <code>ExceedsDailyCap</code>).</li>
-                <li><strong>Intent &amp; Liquidity Check:</strong> Verifies and deletes <code>approvedIntents[intentHash]</code> (<code>IntentMismatch</code>), then verifies <code>availableBalance() &gt;= amount</code> (<code>InsufficientVaultBalance</code>).</li>
-                <li><strong>ERC-8004 Trust Routing:</strong> Queries <code>reputationRegistry.getReputationScore(recipient)</code>—settling autonomously if <code>score &gt;= minReputationScore</code> or routing to Quarantine Escrow if below.</li>
+                <li><strong>Session &amp; Denylist Guard:</strong> Verifies active, non-expired <code>sessionKey</code> and checks <code>denylistedRecipients</code> / <code>allowlistOnly</code>.</li>
+                <li><strong>Replay &amp; Window Caps:</strong> Consumes single-use <code>taskId</code> and enforces <code>maxPerTx</code> plus rolling <strong>24h Daily, 7d Weekly, and 30d Monthly</strong> caps.</li>
+                <li><strong>Mode &amp; Trust Routing:</strong> Holds 100% of requests in <code>MANUAL_APPROVAL</code> mode; in <code>AUTOMATIC</code> mode, settles immediately only when within <code>autoApproveMaxTx</code> and counterparty trust passes.</li>
               </ol>
             </div>
 
-            <div class="doc-diagram-box" aria-label="Animated 3-layer payment firewall pipeline diagram">
-              <div class="diagram-caption">Motion Diagram · 3-Layer On-Chain Inspection Pipeline</div>
-              <svg viewBox="0 0 520 260" class="motion-svg" role="img" aria-label="Agent payment passing sequentially through Session Bounds, Intent Hash, and ERC-8004 Reputation gates before tUSD8 settlement">
+            <div class="doc-diagram-box" aria-label="Animated multi-layer payment firewall pipeline diagram">
+              <div class="diagram-caption">Motion Diagram · On-Chain Smart Vault Inspection Pipeline</div>
+              <svg viewBox="0 0 520 260" class="motion-svg" role="img" aria-label="Agent payment passing sequentially through Session Caps, Replay Lock, and Mode/ERC-8004 gates">
                 <line x1="55" y1="130" x2="465" y2="130" class="svg-track" />
                 <line x1="55" y1="130" x2="465" y2="130" class="svg-flow-dash" />
-
                 <g transform="translate(16, 94)">
                   <rect width="78" height="72" rx="8" class="svg-node" />
-                  <text x="39" y="31" class="svg-title">Agent Key</text>
-                  <text x="39" y="49" class="svg-sub">0 tUSD8</text>
+                  <text x="39" y="31" class="svg-title">MCP Agent</text>
+                  <text x="39" y="49" class="svg-sub">EIP-712 Sig</text>
                 </g>
-
                 <g transform="translate(118, 76)" class="gate-pulse-1">
                   <rect width="84" height="108" rx="8" class="svg-gate svg-gate-info" />
-                  <text x="42" y="28" class="svg-badge">LAYER 3</text>
-                  <text x="42" y="50" class="svg-title">Bounds</text>
-                  <text x="42" y="68" class="svg-sub">Cooldown</text>
-                  <text x="42" y="84" class="svg-sub">24h Cap</text>
+                  <text x="42" y="28" class="svg-badge">CAPS</text>
+                  <text x="42" y="50" class="svg-title">Windows</text>
+                  <text x="42" y="68" class="svg-sub">24h / 7d</text>
+                  <text x="42" y="84" class="svg-sub">30d Limit</text>
                 </g>
-
                 <g transform="translate(224, 76)" class="gate-pulse-2">
                   <rect width="84" height="108" rx="8" class="svg-gate svg-gate-info" />
-                  <text x="42" y="28" class="svg-badge">LAYER 1</text>
-                  <text x="42" y="50" class="svg-title">Intent</text>
-                  <text x="42" y="68" class="svg-sub">keccak256</text>
-                  <text x="42" y="84" class="svg-sub">1-Use Lock</text>
+                  <text x="42" y="28" class="svg-badge">REPLAY</text>
+                  <text x="42" y="50" class="svg-title">Task Lock</text>
+                  <text x="42" y="68" class="svg-sub">usedTaskIds</text>
+                  <text x="42" y="84" class="svg-sub">Allow/Deny</text>
                 </g>
-
                 <g transform="translate(330, 76)" class="gate-pulse-3">
                   <rect width="84" height="108" rx="8" class="svg-gate svg-gate-ok" />
-                  <text x="42" y="28" class="svg-badge">LAYER 2</text>
-                  <text x="42" y="50" class="svg-title">ERC-8004</text>
-                  <text x="42" y="68" class="svg-sub">Score &gt;= Min</text>
-                  <text x="42" y="84" class="svg-sub">0–100 Reg</text>
+                  <text x="42" y="28" class="svg-badge">MODE</text>
+                  <text x="42" y="50" class="svg-title">Auto/Man</text>
+                  <text x="42" y="68" class="svg-sub">ERC-8004 v2</text>
+                  <text x="42" y="84" class="svg-sub">Trust Gate</text>
                 </g>
-
                 <g transform="translate(432, 94)">
                   <rect width="74" height="72" rx="8" class="svg-node svg-node-ok" />
                   <text x="37" y="31" class="svg-title">Settle</text>
                   <text x="37" y="49" class="svg-sub">tUSD8 Tx</text>
                 </g>
-
                 <circle cx="55" cy="130" r="7" class="svg-packet-pipeline" />
               </svg>
             </div>
           </div>
         </article>
 
-        <!-- 3. Cryptographic Intent Binding -->
+        <!-- 3. EIP-712 Session Signatures & Anti-Replay -->
         <article class="card doc-workflow-card" id="doc-sec-intent">
           <div class="doc-split">
             <div class="doc-copy">
-              <span class="pill pill-success">Layer 1 · Anti-Prompt-Injection</span>
-              <h2>3. Cryptographic Intent Binding &amp; Replay Defense</h2>
+              <span class="pill pill-success">Split-Secret MCP &amp; EIP-712 Relayer</span>
+              <h2>3. Gasless EIP-712 Session Signatures &amp; Receipt Anti-Replay</h2>
               <p class="muted">
-                Before the agent executes a paid task, the Vault Owner pre-approves an exact commitment hash on-chain via <code>approveIntent(bytes32 intentHash)</code>:
+                MCP agent keys hold zero <code>tUSD8</code> and require zero manual <code>tQDAY</code> gas funding—signing domain-bound EIP-712 <code>AgentPaymentRequest</code> payloads verified on-chain per vault.
               </p>
-              <pre class="doc-formula">intentHash = keccak256(abi.encode(taskId, recipient, amount))</pre>
+              <pre class="doc-formula">hkdfKey = HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)</pre>
               <ul class="doc-steps">
-                <li><strong>Collision-Safe ABI Encoding:</strong> Uses standard 32-byte padded <code>abi.encode(bytes32, address, uint256)</code> (96 bytes total) mirrored by <code>WardGateVault.computeIntentHash(...)</code>.</li>
-                <li><strong>Deterministic Tamper Rejection:</strong> If an indirect prompt injection swaps <code>recipient</code> to an attacker address or inflates <code>amount</code> (e.g., <code>0.10 to 1.00 tUSD8</code>), the recomputed hash is absent from <code>approvedIntents</code> and the EVM reverts with <code>IntentMismatch(expectedHash)</code>.</li>
-                <li><strong>Single-Use Consumption:</strong> Immediately upon matching, <code>delete approvedIntents[intentHash]</code> executes before any external call—making replay of a previously approved task impossible.</li>
+                <li><strong>Split-Secret Wrapping:</strong> Turso stores only <code>SHA-256(mcpToken)</code> and AES-256-GCM ciphertext; neither a DB dump nor server pepper alone can unwrap a session key.</li>
+                <li><strong>Atomic x402 Proof Consumption:</strong> Verified <code>(txHash, logIndex, resource)</code> tuples are atomically locked in <code>consumed_x402_proofs</code>, preventing receipt replay across requests.</li>
               </ul>
             </div>
 
-            <div class="doc-diagram-box" aria-label="Animated comparison of valid intent hash vs prompt-injected mismatch">
-              <div class="diagram-caption">Motion Diagram · Valid Intent vs. Tampered Injection</div>
-              <svg viewBox="0 0 520 260" class="motion-svg" role="img" aria-label="Top lane passes matching keccak256 hash; bottom lane blocks tampered recipient or amount with IntentMismatch">
-                <text x="20" y="36" class="svg-lane-label svg-text-ok">AUTHORIZED PAYLOAD (taskId, merchant, 100000)</text>
+            <div class="doc-diagram-box" aria-label="Animated comparison of valid EIP-712 request vs tampered or replayed request">
+              <div class="diagram-caption">Motion Diagram · Valid EIP-712 Session Request vs. Replay / Tamper</div>
+              <svg viewBox="0 0 520 260" class="motion-svg" role="img" aria-label="Valid unique taskId passes; replayed or tampered payload reverts">
+                <text x="20" y="36" class="svg-lane-label svg-text-ok">VALID EIP-712 SIGNATURE (vault, sessionKey, unique taskId)</text>
                 <line x1="30" y1="74" x2="480" y2="74" class="svg-track" />
                 <rect x="205" y="48" width="120" height="52" rx="8" class="svg-gate svg-gate-ok" />
-                <text x="265" y="71" class="svg-title">approvedIntents</text>
-                <text x="265" y="88" class="svg-sub">Match &amp; Consume</text>
+                <text x="265" y="71" class="svg-title">EIP-712 + Caps</text>
+                <text x="265" y="88" class="svg-sub">Consume taskId</text>
                 <rect x="405" y="52" width="92" height="44" rx="7" class="svg-node svg-node-ok" />
                 <text x="451" y="78" class="svg-title">VERIFIED</text>
                 <circle cx="35" cy="74" r="6.5" class="svg-packet-valid" />
 
                 <line x1="20" y1="130" x2="500" y2="130" class="svg-divider" />
 
-                <text x="20" y="162" class="svg-lane-label svg-text-err">INJECTED PAYLOAD (taskId, attacker OR 10x amount)</text>
+                <text x="20" y="162" class="svg-lane-label svg-text-err">REPLAYED TX OR OVER-CAP INJECTION</text>
                 <line x1="30" y1="204" x2="260" y2="204" class="svg-track" />
                 <line x1="260" y1="204" x2="480" y2="204" class="svg-track-blocked" />
                 <rect x="205" y="178" width="120" height="52" rx="8" class="svg-gate svg-gate-err" />
-                <text x="265" y="201" class="svg-title">Hash Mismatch</text>
-                <text x="265" y="218" class="svg-sub">IntentMismatch()</text>
+                <text x="265" y="201" class="svg-title">Preflight Block</text>
+                <text x="265" y="218" class="svg-sub">0 Gas Burned</text>
                 <rect x="378" y="182" width="119" height="44" rx="7" class="svg-node svg-node-err" />
-                <text x="437" y="208" class="svg-title">REVERTED</text>
+                <text x="437" y="208" class="svg-title">REJECTED</text>
                 <circle cx="35" cy="204" r="6.5" class="svg-packet-tampered" />
               </svg>
             </div>
           </div>
         </article>
 
-        <!-- 4. ERC-8004 Reputation Gating & Quarantine Escrow -->
+        <!-- 4. Sybil-Hardened ERC-8004 v2 -->
         <article class="card doc-workflow-card" id="doc-sec-erc8004">
           <div class="doc-split">
             <div class="doc-copy">
-              <span class="pill pill-warning">Layer 2 · Counterparty Trust &amp; Escrow</span>
-              <h2>4. ERC-8004 Reputation Gating &amp; Quarantine Escrow</h2>
+              <span class="pill pill-warning">Sybil-Resistant Reputation</span>
+              <h2>4. ERC-8004 v2 Trust Scoring &amp; Quarantine Escrow</h2>
               <p class="muted">
-                <code>ERC8004Registry.sol</code> implements an ERC-721 Identity Registry (<code>ERC721URIStorage</code>, symbol <code>WG8004</code>) paired with normalized <code>0–100</code> reputation scoring:
+                <code>ERC8004RegistryV2.sol</code> eliminates unprivileged score-overwrite, unpaid review spam, and NFT transfer laundering:
               </p>
-              <pre class="doc-formula">avgScore = uint8((feedbackScoreSum + (activeCount / 2)) / activeCount)</pre>
+              <pre class="doc-formula">bayesian = (5 * 35 + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
               <ul class="doc-steps">
-                <li><strong>Identity &amp; Scoring:</strong> Unregistered addresses return <code>0</code>. Client reviews via <code>giveFeedback(...)</code> enforce <code>msg.sender != entity</code> (<code>SelfFeedbackNotAllowed</code>) and recalculate the rounded integer mean; revocations subtract the entry cleanly.</li>
-                <li><strong>Autonomous vs. Quarantined Settlement:</strong> If <code>score &gt;= policy.minReputationScore</code>, <code>WardGateVault</code> updates <code>spentToday</code> &amp; <code>lastTxTimestamp</code> and transfers <code>tUSD8</code>. If <code>score &lt; minReputationScore</code>, it increments <code>reservedForQuarantine += amount</code> and appends to <code>quarantineQueue</code> without transferring tokens.</li>
-                <li><strong>Solvency Invariant:</strong> <code>availableBalance() = token.balanceOf(vault) - reservedForQuarantine</code> prevents owner withdrawals or other sessions from spending escrowed funds while unresolved. Owner <code>approveQuarantined(qId)</code> settles <code>tUSD8</code> and emits <code>PaymentExecuted</code>; <code>rejectQuarantined(qId)</code> unlocks reserved liquidity back to the vault.</li>
+                <li><strong>Settlement-Gated 1-Owner-1-Vote:</strong> Only vault owners with factory-recorded settlements (<code>&gt;= 0.05 tUSD8</code>) can submit feedback, with 1 active vote slot per owner.</li>
+                <li><strong>Unattested Cap (<code>&lt;= 65/100</code>):</strong> Unattested counterparties can never exceed <code>65</code>, ensuring they always hold in Quarantine under the default <code>70</code> threshold unless explicitly allowlisted by the user.</li>
               </ul>
             </div>
 
-            <div class="doc-diagram-box" aria-label="Animated ERC-8004 reputation branching into autonomous settlement or Quarantine Escrow">
-              <div class="diagram-caption">Motion Diagram · ERC-8004 Score Router &amp; Quarantine Escrow</div>
-              <svg viewBox="0 0 520 265" class="motion-svg" role="img" aria-label="Score 92 routes to instant tUSD8 settlement; score 20 routes to Quarantine Escrow awaiting owner decision">
+            <div class="doc-diagram-box" aria-label="Animated ERC-8004 v2 reputation branching">
+              <div class="diagram-caption">Motion Diagram · Mode &amp; Trust Routing</div>
+              <svg viewBox="0 0 520 265" class="motion-svg" role="img" aria-label="Auto mode + high trust settles; Manual mode or unattested <= 65 holds for owner approval">
                 <path d="M 45 132 L 185 132" class="svg-track" fill="none" />
                 <path d="M 245 112 C 300 112, 305 62, 365 62" class="svg-track-ok" fill="none" />
                 <path d="M 245 152 C 300 152, 305 202, 365 202" class="svg-track-warn" fill="none" />
-
                 <rect x="16" y="106" width="76" height="52" rx="8" class="svg-node" />
-                <text x="54" y="130" class="svg-title">Payment</text>
-                <text x="54" y="146" class="svg-sub">Intent OK</text>
-
+                <text x="54" y="130" class="svg-title">Request</text>
+                <text x="54" y="146" class="svg-sub">Caps OK</text>
                 <rect x="145" y="92" width="118" height="80" rx="9" class="svg-gate svg-gate-info" />
-                <text x="204" y="118" class="svg-badge">ERC-8004</text>
-                <text x="204" y="138" class="svg-title">Score Check</text>
-                <text x="204" y="156" class="svg-sub">Min Floor: 70</text>
-
+                <text x="204" y="118" class="svg-badge">VAULT GATE</text>
+                <text x="204" y="138" class="svg-title">Mode &amp; Trust</text>
+                <text x="204" y="156" class="svg-sub">Floor: 70</text>
                 <rect x="358" y="32" width="144" height="62" rx="8" class="svg-node svg-node-ok" />
-                <text x="430" y="57" class="svg-title">Score &gt;= 70 (92)</text>
+                <text x="430" y="57" class="svg-title">Auto + Trusted</text>
                 <text x="430" y="76" class="svg-sub">PaymentExecuted</text>
-
                 <rect x="358" y="170" width="144" height="68" rx="8" class="svg-node svg-node-warn" />
-                <text x="430" y="194" class="svg-title">Score &lt; 70 (20)</text>
-                <text x="430" y="212" class="svg-sub">Quarantine Escrow</text>
-                <text x="430" y="227" class="svg-sub">Owner Approve / Reject</text>
-
+                <text x="430" y="194" class="svg-title">Manual OR &lt; 70</text>
+                <text x="430" y="212" class="svg-sub">Held in Queue</text>
+                <text x="430" y="227" class="svg-sub">Approve / Reject</text>
                 <circle cx="45" cy="132" r="6" class="svg-packet-branch-ok" />
                 <circle cx="45" cy="132" r="6" class="svg-packet-branch-warn" />
               </svg>
@@ -1183,41 +1379,40 @@
           </div>
         </article>
 
-        <!-- 5. Scoped Session Keys, Velocity Breaker & Kill-Switch -->
+        <!-- 5. Multi-Window Caps & Kill-Switch -->
         <article class="card doc-workflow-card" id="doc-sec-session">
           <div class="doc-split">
             <div class="doc-copy">
-              <span class="pill pill-danger">Layer 3 · Bounded Autonomy &amp; Kill-Switch</span>
-              <h2>5. Scoped Session Keys, Velocity Breaker &amp; Kill-Switch</h2>
+              <span class="pill pill-danger">Multi-Window Budget Controls</span>
+              <h2>5. Daily, Weekly &amp; Monthly Caps + Budget-Safe Quarantine</h2>
               <p class="muted">
-                The serverless agent signs with an ephemeral key holding zero treasury tokens, constrained on-chain by <code>SessionPolicy</code>:
+                Every session enforces rolling 24h, 7d, and 30d ceilings simultaneously, reserving budget immediately upon Quarantine entry so spam can never lock excess vault liquidity.
               </p>
               <ul class="doc-steps">
-                <li><strong>Per-Tx &amp; Rolling 24h Caps:</strong> Configured in 6-decimal <code>tUSD8</code> units (live bootstrap: <code>maxPerTx = 5.00 tUSD8</code>, <code>dailyCap = 20.00 tUSD8</code>). Updating an active session mid-day preserves <code>spentToday</code> until <code>dayResetTimestamp</code> elapses.</li>
-                <li><strong>Velocity Cooldown:</strong> Enforces at least <code>cooldownSeconds</code> (live bootstrap: <code>15s</code>) between settled payments, stopping runaway LLM retry loops in a single block with <code>CooldownActive(nextAllowedTimestamp, currentTimestamp)</code>.</li>
-                <li><strong>1-Transaction Emergency Kill-Switch:</strong> Calling <code>emergencyRevoke(sessionKey)</code> sets <code>sessions[sessionKey].active = false</code> and emits <code>SessionRevoked</code>, immediately neutralizing a compromised runtime.</li>
+                <li><strong>Independent Rolling Windows:</strong> <code>DAY_WINDOW = 86,400s</code>, <code>WEEK_WINDOW = 604,800s</code>, <code>MONTH_WINDOW = 2,592,000s</code>.</li>
+                <li><strong>Rejection Budget Refund:</strong> Calling <code>rejectQuarantined(qId)</code> unlocks <code>reservedForQuarantine</code> and credits back active window spend.</li>
               </ul>
             </div>
 
-            <div class="doc-diagram-box" aria-label="Animated cooldown clock, rolling 24h cap bar, and emergency kill-switch">
-              <div class="diagram-caption">Motion Diagram · Cooldown Timer, 24h Cap &amp; Kill-Switch</div>
-              <svg viewBox="0 0 520 250" class="motion-svg" role="img" aria-label="Cooldown dial sweeps 15 seconds while rapid retry pulse is blocked and kill-switch guards the session">
+            <div class="doc-diagram-box" aria-label="Animated cooldown, multi-window cap meter, and kill-switch">
+              <div class="diagram-caption">Motion Diagram · Cooldown, 24h/7d/30d Caps &amp; Kill-Switch</div>
+              <svg viewBox="0 0 520 250" class="motion-svg" role="img" aria-label="Cooldown clock, rolling cap bar, and emergency kill-switch">
                 <rect x="20" y="28" width="150" height="194" rx="9" class="svg-node" />
                 <text x="95" y="54" class="svg-badge">VELOCITY GUARD</text>
                 <circle cx="95" cy="118" r="38" class="svg-clock-ring" />
                 <line x1="95" y1="118" x2="95" y2="86" class="svg-clock-hand" />
                 <circle cx="95" cy="118" r="3.5" fill="#38bdf8" />
-                <text x="95" y="182" class="svg-title">15s Cooldown</text>
-                <text x="95" y="201" class="svg-sub">Blocks Retry Loops</text>
+                <text x="95" y="182" class="svg-title">Cooldown Timer</text>
+                <text x="95" y="201" class="svg-sub">Stops Retry Loops</text>
 
                 <rect x="186" y="28" width="152" height="194" rx="9" class="svg-node" />
-                <text x="262" y="54" class="svg-badge">24H ROLLING CAP</text>
+                <text x="262" y="54" class="svg-badge">ROLLING CAPS</text>
                 <rect x="208" y="88" width="108" height="18" rx="9" class="svg-meter-bg" />
                 <rect x="208" y="88" width="76" height="18" rx="9" class="svg-meter-fill" />
-                <text x="262" y="134" class="svg-title">spentToday &lt;= Cap</text>
-                <text x="262" y="154" class="svg-sub">maxPerTx: 5 tUSD8</text>
-                <text x="262" y="172" class="svg-sub">dailyCap: 20 tUSD8</text>
-                <text x="262" y="198" class="svg-sub svg-text-ok">Auto-resets @ +24h</text>
+                <text x="262" y="134" class="svg-title">24h · 7d · 30d</text>
+                <text x="262" y="154" class="svg-sub">Auto-Ceiling Gate</text>
+                <text x="262" y="172" class="svg-sub">Quarantine Refunds</text>
+                <text x="262" y="198" class="svg-sub svg-text-ok">6-Dec tUSD8</text>
 
                 <rect x="354" y="28" width="146" height="194" rx="9" class="svg-gate svg-gate-err" />
                 <text x="427" y="54" class="svg-badge">KILL-SWITCH</text>
@@ -1226,173 +1421,115 @@
                 <circle cx="408" cy="120" r="4" fill="#ef4444" />
                 <circle cx="446" cy="120" r="4" fill="#ef4444" />
                 <line x1="408" y1="120" x2="444" y2="120" class="svg-breaker-arm" />
-                <text x="427" y="168" class="svg-title">emergencyRevoke</text>
-                <text x="427" y="188" class="svg-sub">active = false</text>
-                <text x="427" y="204" class="svg-sub">1-Tx Instant Halt</text>
+                <text x="427" y="168" class="svg-title">Revoke All</text>
+                <text x="427" y="188" class="svg-sub">Off-Chain &lt;50ms</text>
+                <text x="427" y="204" class="svg-sub">On-Chain 1-Tx</text>
               </svg>
             </div>
           </div>
         </article>
 
-        <!-- 6. Live HTTP 402 (x402 v2) Protocol Handshake -->
+        <!-- 6. MCP + x402 Sequence -->
         <article class="card doc-workflow-card" id="doc-sec-x402">
           <div class="doc-split">
             <div class="doc-copy">
-              <span class="pill pill-live">HTTP 402 · Machine-to-Machine Settlement</span>
-              <h2>6. Live HTTP 402 (<code>x402</code> v2) Settlement Handshake</h2>
+              <span class="pill pill-live">Streamable HTTP MCP · x402 v2</span>
+              <h2>6. End-to-End MCP Agent &amp; HTTP 402 Settlement Sequence</h2>
               <p class="muted">
-                WardGate implements the standard <code>x402</code> v2 header handshake (plus backward-compatible <code>X-PAYMENT</code>) with live receipt verification against <code>https://rpc-test.qday.info</code>:
+                Compatible AI agents connect to <code>POST /api/mcp</code> via <code>Authorization: Bearer wg_mcp_...</code> and invoke 6 built-in tools (<code>wardgate_get_vault_status</code>, <code>wardgate_check_counterparty_trust</code>, <code>wardgate_fetch_x402</code>, <code>wardgate_request_payment</code>, <code>wardgate_check_payment_status</code>, <code>wardgate_list_payment_history</code>).
               </p>
-              <ol class="doc-steps">
-                <li><strong>Challenge (<code>402</code>):</strong> Calling <code>GET /api/x402/trusted</code> without proof returns <code>HTTP 402 Payment Required</code> and Base64-JSON <code>PAYMENT-REQUIRED</code> specifying <code>chainId: 44005</code>, <code>asset: TUSD8_ADDRESS</code>, <code>amount: "100000"</code> (<code>0.10 tUSD8</code>), and <code>payTo</code>.</li>
-                <li><strong>On-Chain Settlement:</strong> <code>/api/agent/execute</code> parses <code>PAYMENT-REQUIRED</code> and invokes <code>WardGateVault.executeAgentPayment(payTo, amount, taskId)</code> on QDay Aevum.</li>
-                <li><strong>Cryptographic Receipt Verification (<code>200 OK</code>):</strong> The agent retries with <code>PAYMENT-SIGNATURE: Base64({ txHash, taskId, vaultAddress })</code>. The endpoint fetches <code>getTransactionReceipt(txHash)</code> on QDay Aevum, verifies <code>status == 1</code> and a genuine <code>PaymentExecuted</code> log from <code>VAULT_ADDRESS</code> with matching <code>recipient</code>, <code>amount &gt;= price</code>, and <code>taskId</code>, then returns <code>HTTP 200 OK</code> + <code>PAYMENT-RESPONSE</code> + live QDay network payload.</li>
-              </ol>
             </div>
 
-            <div class="doc-diagram-box" aria-label="Animated x402 HTTP 402 challenge, on-chain payment, and HTTP 200 unlock sequence">
-              <div class="diagram-caption">Motion Diagram · Live x402 Request / Settlement / Unlock Sequence</div>
-              <svg viewBox="0 0 520 270" class="motion-svg" role="img" aria-label="Sequence diagram between Agent, x402 API, and WardGateVault on QDay 44005">
+            <div class="doc-diagram-box" aria-label="Animated MCP to x402 sequence diagram">
+              <div class="diagram-caption">Motion Diagram · MCP Tool Call -&gt; Vault V2 -&gt; x402 Unlock</div>
+              <svg viewBox="0 0 520 270" class="motion-svg" role="img" aria-label="Sequence between MCP Agent, WardGate MCP Server, and QDay Smart Vault">
                 <rect x="24" y="16" width="116" height="34" rx="6" class="svg-node" />
-                <text x="82" y="37" class="svg-title">AI Agent</text>
-
+                <text x="82" y="37" class="svg-title">MCP Client</text>
                 <rect x="202" y="16" width="116" height="34" rx="6" class="svg-node" />
-                <text x="260" y="37" class="svg-title">x402 API</text>
-
+                <text x="260" y="37" class="svg-title">/api/mcp + x402</text>
                 <rect x="380" y="16" width="116" height="34" rx="6" class="svg-node svg-node-ok" />
-                <text x="438" y="37" class="svg-title">QDay Vault</text>
+                <text x="438" y="37" class="svg-title">User Vault V2</text>
 
                 <line x1="82" y1="50" x2="82" y2="254" class="svg-lifeline" />
                 <line x1="260" y1="50" x2="260" y2="254" class="svg-lifeline" />
                 <line x1="438" y1="50" x2="438" y2="254" class="svg-lifeline" />
 
                 <line x1="82" y1="78" x2="260" y2="78" class="svg-seq-line" />
-                <text x="171" y="71" class="svg-seq-text">1. GET /api/x402/trusted</text>
+                <text x="171" y="71" class="svg-seq-text">1. wardgate_fetch_x402(url)</text>
 
                 <line x1="260" y1="112" x2="82" y2="112" class="svg-seq-line svg-seq-warn" />
-                <text x="171" y="105" class="svg-seq-text svg-text-warn">2. 402 + PAYMENT-REQUIRED</text>
+                <text x="171" y="105" class="svg-seq-text svg-text-warn">2. Parse 402 + Preflight Check</text>
 
-                <line x1="82" y1="150" x2="438" y2="150" class="svg-seq-line svg-seq-ok" />
-                <text x="260" y="143" class="svg-seq-text svg-text-ok">3. executeAgentPayment (0.10 tUSD8)</text>
+                <line x1="260" y1="150" x2="438" y2="150" class="svg-seq-line svg-seq-ok" />
+                <text x="349" y="143" class="svg-seq-text svg-text-ok">3. EIP-712 Relayed Payment</text>
 
-                <line x1="82" y1="188" x2="260" y2="188" class="svg-seq-line" />
-                <text x="171" y="181" class="svg-seq-text">4. Retry + PAYMENT-SIGNATURE</text>
+                <line x1="438" y1="188" x2="260" y2="188" class="svg-seq-line" />
+                <text x="349" y="181" class="svg-seq-text">4. PaymentExecuted Receipt</text>
 
                 <line x1="260" y1="218" x2="438" y2="218" class="svg-seq-line" />
-                <text x="349" y="211" class="svg-seq-text">5. Verify PaymentExecuted Log</text>
+                <text x="349" y="211" class="svg-seq-text">5. Factory + Anti-Replay Check</text>
 
                 <line x1="260" y1="246" x2="82" y2="246" class="svg-seq-line svg-seq-ok" />
-                <text x="171" y="239" class="svg-seq-text svg-text-ok">6. 200 OK + Live Payload</text>
+                <text x="171" y="239" class="svg-seq-text svg-text-ok">6. 200 OK Unlocked Data</text>
 
                 <rect x="24" y="66" width="472" height="18" rx="4" class="svg-seq-scanner" />
               </svg>
             </div>
           </div>
         </article>
-
-        <!-- 7. Custom Solidity Error Reference -->
-        <article class="card" id="doc-sec-errors">
-          <div class="card-header">
-            <div>
-              <h2 id="doc-errors-caption">7. Deterministic Custom Solidity Error Reference</h2>
-              <p class="card-desc">
-                Every revert emitted by <code>WardGateVault.sol</code> and <code>ERC8004Registry.sol</code> is decoded into plain English across both the serverless API and browser UI.
-              </p>
-            </div>
-          </div>
-
-          <div
-            tabindex="0"
-            role="region"
-            aria-labelledby="doc-errors-caption"
-            class="table-wrapper"
-          >
-            <table class="data-table doc-errors-table">
-              <thead>
-                <tr>
-                  <th scope="col">Custom Error Signature</th>
-                  <th scope="col">Contract</th>
-                  <th scope="col">Exact On-Chain Trigger Condition</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row"><code>SessionInactiveOrExpired(address,uint64,uint64)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>!policy.active</code> (unconfigured or revoked via <code>emergencyRevoke</code>) or <code>block.timestamp &gt;= policy.expiresAt</code></td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>CooldownActive(uint64,uint64)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>lastTxTimestamp != 0 &amp;&amp; block.timestamp &lt; lastTxTimestamp + cooldownSeconds</code></td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>ExceedsPerTxCap(uint256,uint256)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>amount &gt; policy.maxPerTx</code> (6-decimal <code>tUSD8</code> base units)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>ExceedsDailyCap(uint256,uint256,uint256)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>amount &gt; (policy.dailyCap - effectiveSpentToday)</code> within the current 24-hour window</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>IntentMismatch(bytes32)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>!approvedIntents[keccak256(abi.encode(taskId, recipient, amount))]</code> (unapproved, tampered, or already consumed)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>InsufficientVaultBalance(uint256,uint256)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>(token.balanceOf(vault) - reservedForQuarantine) &lt; amount</code> on payment or owner withdrawal</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>QuarantineAlreadyResolved(uint256)</code></th>
-                  <td><code>WardGateVault</code></td>
-                  <td><code>quarantineQueue[qId].resolved == true</code> when calling <code>approveQuarantined</code> or <code>rejectQuarantined</code></td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>SelfFeedbackNotAllowed(address,uint256)</code></th>
-                  <td><code>ERC8004Registry</code></td>
-                  <td><code>msg.sender == _agentIdToEntity[agentId]</code> when calling <code>giveFeedback</code></td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>ScoreOutOfRange(uint8,uint8)</code></th>
-                  <td><code>ERC8004Registry</code></td>
-                  <td><code>score &gt; 100</code> on <code>setScore</code> or <code>giveFeedback</code></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </article>
       </section>
     </main>
 
-    <!-- Native Modal Dialog for Emergency Kill-Switch Confirmation -->
+    <!-- Emergency Kill-Switch Confirmation Dialog -->
     <dialog id="kill-switch-dialog" aria-labelledby="kill-switch-title">
       <div class="dialog-body">
-        <h1 id="kill-switch-title">Trigger Emergency Kill-Switch?</h1>
+        <h1 id="kill-switch-title">Revoke All Active Agent Sessions?</h1>
         <p class="muted">
-          This broadcasts <code>emergencyRevoke</code> on QDay Aevum (44005) and immediately disables the active agent session key
-          <code id="dialog-session-key">—</code>. Every autonomous payment attempt will deterministically revert with
-          <code>SessionInactiveOrExpired</code> until you reconfigure a new session.
+          This broadcasts <code>emergencyRevokeAll()</code> on your personal WardGate vault (<code id="dialog-vault-addr">—</code>) on QDay Aevum (44005), immediately disabling every agent session key until you authorize a new session.
         </p>
         <form method="dialog" class="dialog-actions">
           <button type="submit" value="cancel" class="btn btn-ghost" autofocus>Cancel</button>
-          <button type="submit" value="confirm" class="btn btn-danger">Revoke Session On-Chain</button>
+          <button type="submit" value="confirm" class="btn btn-danger">Revoke All On-Chain</button>
         </form>
       </div>
     </dialog>
 
-    <!-- Native Modal Dialog for Modern Web3 Account Card -->
+    <!-- One-Time MCP Credentials Dialog -->
+    <dialog id="mcp-token-dialog" aria-labelledby="mcp-dialog-title">
+      <div class="dialog-body mcp-modal-body">
+        <div class="web3-modal-top">
+          <h1 id="mcp-dialog-title" class="web3-modal-heading">Copy Your One-Time MCP Agent Config</h1>
+          <form method="dialog">
+            <button type="submit" value="close" class="btn-icon" aria-label="Close MCP config dialog">×</button>
+          </form>
+        </div>
+        <p class="muted">
+          Save this token now—for your security, WardGate stores only its <code>SHA-256</code> hash and cannot display the plaintext token again. Paste the JSON below into Cursor, Claude Desktop, Windsurf, or VS Code MCP settings:
+        </p>
+        <div class="field">
+          <span class="strip-label">Bearer Token</span>
+          <div class="input-with-actions">
+            <input type="text" id="mcp-generated-token" class="mono" readonly />
+            <button type="button" id="btn-copy-mcp-token" class="btn btn-secondary-accent btn-sm">Copy Token</button>
+          </div>
+        </div>
+        <div class="code-panel mcp-snippet-panel">
+          <div class="code-panel-header">
+            <span>mcpServers Configuration JSON</span>
+            <button type="button" id="btn-copy-mcp-json" class="btn btn-ghost btn-xs">Copy JSON</button>
+          </div>
+          <pre id="mcp-generated-json" class="code-block"></pre>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Modern Web3 Wallet Profile Dialog -->
     <dialog id="wallet-account-dialog" closedby="any" aria-labelledby="wallet-dialog-title">
       <div class="dialog-body web3-modal-body">
         <div class="web3-modal-top">
           <h1 id="wallet-dialog-title" class="web3-modal-heading">Connected Wallet</h1>
           <form method="dialog">
-            <button type="submit" value="close" class="btn-icon" aria-label="Close wallet dialog" autofocus>
-              ×
-            </button>
+            <button type="submit" value="close" class="btn-icon" aria-label="Close wallet dialog" autofocus>×</button>
           </form>
         </div>
 
@@ -1419,9 +1556,7 @@
         </div>
 
         <div class="web3-modal-actions">
-          <button type="button" id="btn-modal-copy-addr" class="btn btn-ghost btn-sm">
-            Copy Address
-          </button>
+          <button type="button" id="btn-modal-copy-addr" class="btn btn-ghost btn-sm">Copy Address</button>
           <a
             id="modal-wallet-explorer"
             class="btn btn-ghost btn-sm"

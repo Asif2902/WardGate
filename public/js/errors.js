@@ -1,15 +1,27 @@
 import { ethers } from "../vendor/ethers.min.js";
-import { ERC8004_REGISTRY_ABI, WARDGATE_VAULT_ABI } from "./abis.js";
+import {
+  ERC8004_REGISTRY_ABI,
+  ERC8004_REGISTRY_V2_ABI,
+  WARDGATE_FACTORY_ABI,
+  WARDGATE_VAULT_ABI,
+  WARDGATE_VAULT_V2_ABI,
+} from "./abis.js";
 
 const EXTRA_ERROR_ABI = [
   "error OwnableUnauthorizedAccount(address account)",
   "error SafeERC20FailedOperation(address token)",
   "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
   "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+  "error InvalidInitialization()",
 ];
 
-const vaultIface = new ethers.Interface([...WARDGATE_VAULT_ABI, ...EXTRA_ERROR_ABI]);
-const registryIface = new ethers.Interface([...ERC8004_REGISTRY_ABI, ...EXTRA_ERROR_ABI]);
+const interfaces = [
+  new ethers.Interface([...WARDGATE_VAULT_V2_ABI, ...EXTRA_ERROR_ABI]),
+  new ethers.Interface(ERC8004_REGISTRY_V2_ABI),
+  new ethers.Interface(WARDGATE_FACTORY_ABI),
+  new ethers.Interface(WARDGATE_VAULT_ABI),
+  new ethers.Interface(ERC8004_REGISTRY_ABI),
+];
 
 function fmtTusd8(value) {
   try {
@@ -44,7 +56,7 @@ export function decodeCustomErrorData(hexData) {
   }
 
   let parsed = null;
-  for (const iface of [vaultIface, registryIface]) {
+  for (const iface of interfaces) {
     try {
       parsed = iface.parseError(hexData);
       if (parsed) break;
@@ -81,20 +93,62 @@ export function decodeCustomErrorData(hexData) {
     case "ExceedsPerTxCap":
       return {
         code: "ExceedsPerTxCap",
-        title: "Exceeds Per-Transaction Cap",
+        title: "Exceeds Per-Payment Cap",
         detail: `Requested ${fmtTusd8(args[0])} exceeds session maxPerTx (${fmtTusd8(args[1])}).`,
       };
     case "ExceedsDailyCap":
       return {
         code: "ExceedsDailyCap",
         title: "Exceeds Rolling 24-Hour Daily Cap",
-        detail: `Requested ${fmtTusd8(args[0])}, but only ${fmtTusd8(args[1])} remains of ${fmtTusd8(args[2])}.`,
+        detail: `Requested ${fmtTusd8(args[0])}, only ${fmtTusd8(args[1])} remains of ${fmtTusd8(args[2])}.`,
+      };
+    case "ExceedsWeeklyCap":
+      return {
+        code: "ExceedsWeeklyCap",
+        title: "Exceeds Rolling 7-Day Weekly Cap",
+        detail: `Requested ${fmtTusd8(args[0])}, only ${fmtTusd8(args[1])} remains of ${fmtTusd8(args[2])}.`,
+      };
+    case "ExceedsMonthlyCap":
+      return {
+        code: "ExceedsMonthlyCap",
+        title: "Exceeds Rolling 30-Day Monthly Cap",
+        detail: `Requested ${fmtTusd8(args[0])}, only ${fmtTusd8(args[1])} remains of ${fmtTusd8(args[2])}.`,
+      };
+    case "RecipientDenylisted":
+      return {
+        code: "RecipientDenylisted",
+        title: "Recipient Blocked by Denylist",
+        detail: `Counterparty ${args[0]} is on your vault's explicit denylist.`,
+      };
+    case "RecipientNotAllowlisted":
+      return {
+        code: "RecipientNotAllowlisted",
+        title: "Recipient Not in Allowlist",
+        detail: `Allowlist-only rule is active and ${args[0]} is not allowlisted.`,
+      };
+    case "TaskAlreadyProcessed":
+      return {
+        code: "TaskAlreadyProcessed",
+        title: "Duplicate Task Blocked",
+        detail: `Task ${args[0]} was already processed by this vault.`,
+      };
+    case "SignatureExpired":
+      return {
+        code: "SignatureExpired",
+        title: "Session Signature Expired",
+        detail: "Signed EIP-712 agent payment request passed its deadline.",
+      };
+    case "InvalidSessionSignature":
+      return {
+        code: "InvalidSessionSignature",
+        title: "Invalid Session Signature",
+        detail: `Expected signature from ${args[0]}, recovered ${args[1]}.`,
       };
     case "IntentMismatch":
       return {
         code: "IntentMismatch",
         title: "Cryptographic Intent Mismatch (Blocked)",
-        detail: `Intent hash ${args[0]} was not pre-approved or was already consumed. Prompt injection tampering was deterministically rejected on-chain.`,
+        detail: `Intent hash ${args[0]} was not pre-approved or was already consumed.`,
       };
     case "InsufficientVaultBalance":
       return {
@@ -103,9 +157,19 @@ export function decodeCustomErrorData(hexData) {
         detail: `Available unreserved vault balance is ${fmtTusd8(args[0])}; ${fmtTusd8(args[1])} required.`,
       };
     case "QuarantineItemNotFound":
-      return { code: "QuarantineItemNotFound", title: "Quarantine Entry Not Found", detail: `Entry #${args[0]} does not exist.` };
+      return { code: "QuarantineItemNotFound", title: "Queue Entry Not Found", detail: `Entry #${args[0]} does not exist.` };
     case "QuarantineAlreadyResolved":
-      return { code: "QuarantineAlreadyResolved", title: "Quarantine Entry Already Resolved", detail: `Entry #${args[0]} was already approved or rejected.` };
+      return { code: "QuarantineAlreadyResolved", title: "Entry Already Resolved", detail: `Entry #${args[0]} was already approved or rejected.` };
+    case "NoVerifiedSettlement":
+      return {
+        code: "NoVerifiedSettlement",
+        title: "Verified Settlement Required",
+        detail: "Only vault owners who have settled >= 0.05 tUSD8 to this counterparty can submit ERC-8004 feedback.",
+      };
+    case "FeedbackNotActive":
+      return { code: "FeedbackNotActive", title: "No Active Feedback", detail: "You do not have an active review for this identity." };
+    case "NotVaultOwner":
+      return { code: "NotVaultOwner", title: "Vault Owner Required", detail: `Wallet ${args[0]} does not own vault ${args[1]}.` };
     case "InvalidPolicy":
       return { code: "InvalidPolicy", title: "Invalid Policy Parameter", detail: String(args[0]) };
     case "ZeroAddress":
@@ -116,7 +180,7 @@ export function decodeCustomErrorData(hexData) {
       return {
         code: "OwnableUnauthorizedAccount",
         title: "Vault Owner Wallet Required",
-        detail: `Connected wallet ${args[0]} is not the WardGateVault owner.`,
+        detail: `Connected wallet ${args[0]} is not the owner of this vault.`,
       };
     case "ERC20InsufficientAllowance":
       return {
@@ -133,7 +197,7 @@ export function decodeCustomErrorData(hexData) {
     case "AlreadyRegistered":
       return { code: "AlreadyRegistered", title: "Already Registered in ERC-8004", detail: `Entity ${args[0]} already holds Agent ID #${args[1]}.` };
     case "EntityNotRegistered":
-      return { code: "EntityNotRegistered", title: "Unregistered Entity", detail: `Register ${args[0]} in ERC8004Registry before assigning a score.` };
+      return { code: "EntityNotRegistered", title: "Unregistered Entity", detail: `Register ${args[0]} in ERC-8004 before assigning an attestation.` };
     case "ScoreOutOfRange":
       return { code: "ScoreOutOfRange", title: "Score Out of Range", detail: `Score ${args[0]} exceeds max allowed (${args[1]}).` };
     case "SelfFeedbackNotAllowed":
@@ -148,7 +212,7 @@ export function decodeCustomErrorData(hexData) {
 export function decodeError(err) {
   if (!err) return { code: "Unknown", title: "Unknown Error", detail: "Unexpected failure." };
   if (err.code === "ACTION_REJECTED" || err.code === 4001) {
-    return { code: "UserRejected", title: "Signature Cancelled", detail: "You rejected the wallet transaction request." };
+    return { code: "UserRejected", title: "Signature Cancelled", detail: "You rejected the wallet request." };
   }
   const hexData = extractRevertData(err);
   if (hexData) {

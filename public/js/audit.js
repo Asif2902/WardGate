@@ -1,26 +1,32 @@
 import { ethers } from "../vendor/ethers.min.js";
-import { ERC8004_REGISTRY_ABI, WARDGATE_VAULT_ABI } from "./abis.js";
+import {
+  WARDGATE_VAULT_ABI,
+  WARDGATE_VAULT_V2_ABI,
+} from "./abis.js";
 
-const vaultIface = new ethers.Interface(WARDGATE_VAULT_ABI);
-const registryIface = new ethers.Interface(ERC8004_REGISTRY_ABI);
+const vaultV2Iface = new ethers.Interface(WARDGATE_VAULT_V2_ABI);
+const vaultV1Iface = new ethers.Interface(WARDGATE_VAULT_ABI);
+
+const REASON_NAMES = {
+  0: "Low Trust Score",
+  1: "Manual Approval Mode",
+  2: "Above Auto-Approve Ceiling",
+};
 
 const EVENT_METADATA = {
   PaymentExecuted: { severity: "success", label: "PaymentExecuted" },
   PaymentQuarantined: { severity: "warning", label: "PaymentQuarantined" },
   QuarantineApproved: { severity: "success", label: "QuarantineApproved" },
   QuarantineRejected: { severity: "neutral", label: "QuarantineRejected" },
+  PaymentModeUpdated: { severity: "info", label: "PaymentModeUpdated" },
   SessionRevoked: { severity: "danger", label: "SessionRevoked" },
   SessionConfigured: { severity: "info", label: "SessionConfigured" },
+  RecipientAllowlistUpdated: { severity: "info", label: "AllowlistUpdated" },
+  RecipientDenylistUpdated: { severity: "warning", label: "DenylistUpdated" },
   IntentApproved: { severity: "info", label: "IntentApproved" },
   IntentRevoked: { severity: "neutral", label: "IntentRevoked" },
   Deposited: { severity: "success", label: "Deposited" },
   Withdrawn: { severity: "neutral", label: "Withdrawn" },
-  ReputationRegistryUpdated: { severity: "info", label: "RegistryUpdated" },
-  Registered: { severity: "info", label: "ERC8004Registered" },
-  ReputationUpdated: { severity: "info", label: "ERC8004ScoreUpdated" },
-  FeedbackGiven: { severity: "success", label: "ERC8004Feedback" },
-  FeedbackRevoked: { severity: "neutral", label: "ERC8004FeedbackRevoked" },
-  AgentURIUpdated: { severity: "info", label: "ERC8004URIUpdated" },
 };
 
 function shortAddr(addr) {
@@ -35,70 +41,54 @@ function fmtUsd(val) {
 function formatEventSummary(name, args) {
   switch (name) {
     case "PaymentExecuted":
-      return `Settled ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)} (ERC-8004 score ${args.recipientScore}/100) via session ${shortAddr(args.sessionKey)}`;
-    case "PaymentQuarantined":
-      return `Quarantined #${args.qId}: ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)} blocked (score ${args.recipientScore} < min ${args.minRequiredScore})`;
+      return `Settled ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)} (score ${args.recipientScore}/100) via session ${shortAddr(args.sessionKey)}`;
+    case "PaymentQuarantined": {
+      const rCode = args.reason !== undefined ? Number(args.reason) : 0;
+      const rLabel = REASON_NAMES[rCode] || "Quarantine";
+      return `Held #${args.qId} (${rLabel}): ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)} (score ${args.recipientScore}/100)`;
+    }
     case "QuarantineApproved":
-      return `Owner approved Quarantine #${args.qId} -> released ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)}`;
+      return `Owner approved #${args.qId} -> settled ${fmtUsd(args.amount)} to ${shortAddr(args.recipient)}`;
     case "QuarantineRejected":
-      return `Owner rejected Quarantine #${args.qId} -> unlocked ${fmtUsd(args.amount)} back to vault`;
+      return `Owner rejected #${args.qId} -> unlocked ${fmtUsd(args.amount)} & refunded window budget`;
+    case "PaymentModeUpdated":
+      return `Switched vault mode -> ${Number(args.newMode) === 1 ? "Manual Approval Mode" : "Automatic Mode"}`;
     case "SessionRevoked":
-      return `EMERGENCY KILL-SWITCH revoked session key ${shortAddr(args.sessionKey)}`;
+      return `Emergency Kill-Switch revoked session key ${shortAddr(args.sessionKey)}`;
     case "SessionConfigured":
-      return `Policy updated for ${shortAddr(args.sessionKey)}: maxTx=${fmtUsd(args.maxPerTx)}, dailyCap=${fmtUsd(args.dailyCap)}, cooldown=${args.cooldownSeconds}s, minScore=${args.minReputationScore}`;
+      return `Configured session ${shortAddr(args.sessionKey)}: maxTx=${fmtUsd(args.maxPerTx)}, daily=${args.dailyCap > 0n ? fmtUsd(args.dailyCap) : "unlimited"}`;
+    case "RecipientAllowlistUpdated":
+      return `${args.allowed ? "Allowlisted" : "Removed from allowlist"}: ${shortAddr(args.recipient)}`;
+    case "RecipientDenylistUpdated":
+      return `${args.denied ? "Denylisted" : "Removed from denylist"}: ${shortAddr(args.recipient)}`;
     case "IntentApproved":
-      return `Owner pre-approved single-use intent hash ${shortAddr(args.intentHash)}`;
+      return `Pre-approved single-use intent ${shortAddr(args.intentHash)}`;
     case "IntentRevoked":
-      return `Owner revoked intent hash ${shortAddr(args.intentHash)}`;
+      return `Revoked unused intent ${shortAddr(args.intentHash)}`;
     case "Deposited":
       return `Deposited ${fmtUsd(args.amount)} (vault total: ${fmtUsd(args.newBalance)})`;
     case "Withdrawn":
       return `Withdrew ${fmtUsd(args.amount)} (vault total: ${fmtUsd(args.newBalance)})`;
-    case "Registered":
-      return `Registered ERC-8004 Identity #${args.agentId} for ${shortAddr(args.entity)}`;
-    case "ReputationUpdated":
-      return `Updated ERC-8004 score for ${shortAddr(args.entity)} (#${args.agentId}) -> ${args.newScore}/100 (${args.reason})`;
-    case "FeedbackGiven":
-      return `Client ${shortAddr(args.client)} submitted ERC-8004 feedback (${args.score}/100) on Identity #${args.agentId}`;
-    case "FeedbackRevoked":
-      return `Client ${shortAddr(args.client)} revoked feedback #${args.feedbackIndex} on Identity #${args.agentId}`;
-    case "AgentURIUpdated":
-      return `Updated ERC-8004 metadata URI for Identity #${args.agentId}`;
     default:
       return `${name}`;
   }
 }
 
+/**
+ * Strictly isolated per-vault on-chain event + off-chain activity controller.
+ * Never mixes events across different users' vaults.
+ */
 export function createAuditController({ config, rpcProvider, onUpdate }) {
+  let activeVault = null;
   const entries = [];
   const seenKeys = new Set();
-  const storageKey = `wardgate_reverts_${(config.vaultAddress || "").toLowerCase()}`;
   let lastScannedBlock = 0;
   let pollTimer = null;
-  let wsProvider = null;
 
-  function loadPersistedReverts() {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) return;
-      const list = JSON.parse(raw);
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (item && item.txHash) addEntry(item);
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  function persistReverts() {
-    try {
-      const reverts = entries.filter((e) => e.type === "RevertTelemetry" && e.txHash).slice(0, 40);
-      localStorage.setItem(storageKey, JSON.stringify(reverts));
-    } catch {
-      // Ignore storage errors
-    }
+  function clearEntries() {
+    entries.length = 0;
+    seenKeys.clear();
+    lastScannedBlock = 0;
   }
 
   function addEntry(entry) {
@@ -106,28 +96,21 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
     seenKeys.add(entry.id);
     entries.unshift(entry);
     entries.sort((a, b) => b.sortKey - a.sortKey);
-    if (entries.length > 150) entries.length = 150;
+    if (entries.length > 200) entries.length = 200;
     return true;
   }
 
-  function decodeRawLog(log, blockTimestamp = null) {
+  function decodeRawLog(log) {
     let parsed = null;
-    for (const iface of [vaultIface, registryIface]) {
+    for (const iface of [vaultV2Iface, vaultV1Iface]) {
       try {
         parsed = iface.parseLog({ topics: log.topics, data: log.data });
         if (parsed) break;
       } catch {
-        // Try next interface
+        // Continue
       }
     }
-    if (
-      !parsed ||
-      parsed.name === "Transfer" ||
-      parsed.name === "Approval" ||
-      parsed.name === "OwnershipTransferred" ||
-      parsed.name === "MetadataUpdate" ||
-      parsed.name === "BatchMetadataUpdate"
-    ) {
+    if (!parsed || parsed.name === "OwnershipTransferred" || parsed.name === "Initialized") {
       return null;
     }
 
@@ -142,15 +125,12 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
       txHash: log.transactionHash,
       explorerUrl: `${config.explorerUrl}/tx/${log.transactionHash}`,
       blockNumber: Number(log.blockNumber),
-      timestamp: blockTimestamp ? new Date(blockTimestamp * 1000).toISOString() : null,
       sortKey: Number(log.blockNumber) * 10000 + Number(log.index ?? log.logIndex ?? 0),
     };
   }
 
-  async function scanRange(fromBlock, toBlock) {
-    const targets = [config.vaultAddress, config.registryAddress].filter(Boolean);
-    if (targets.length === 0 || toBlock < fromBlock) return false;
-    // QDay Aevum RPC enforces max range: 1000 blocks on eth_getLogs
+  async function scanRange(vaultAddr, fromBlock, toBlock) {
+    if (!vaultAddr || toBlock < fromBlock) return false;
     const CHUNK = 900;
     const windows = [];
     for (let start = fromBlock; start <= toBlock; start += CHUNK) {
@@ -162,13 +142,18 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
       windows.map(([start, end]) =>
         rpcProvider
           .getLogs({
-            address: targets,
+            address: vaultAddr,
             fromBlock: start,
             toBlock: end,
           })
           .catch(() => [])
       )
     );
+
+    // Guard against race if user switched vaults mid-flight
+    if (!activeVault || activeVault.toLowerCase() !== vaultAddr.toLowerCase()) {
+      return false;
+    }
 
     for (const logs of batchResults) {
       for (const log of logs) {
@@ -180,22 +165,43 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
   }
 
   async function refresh() {
+    if (!activeVault) {
+      onUpdate([]);
+      return;
+    }
+    const targetVault = activeVault;
     try {
       const latest = await rpcProvider.getBlockNumber();
       if (lastScannedBlock === 0) {
         const lookback = Math.max(0, latest - 4500);
-        await scanRange(lookback, latest);
+        await scanRange(targetVault, lookback, latest);
       } else if (latest > lastScannedBlock) {
-        await scanRange(lastScannedBlock + 1, latest);
+        await scanRange(targetVault, lastScannedBlock + 1, latest);
       }
-      lastScannedBlock = latest;
-      onUpdate(entries.slice());
+      if (activeVault === targetVault) {
+        lastScannedBlock = latest;
+        onUpdate(entries.slice());
+      }
     } catch {
       // Retain existing entries on transient RPC error
     }
   }
 
+  function setVaultAddress(newVaultAddress) {
+    const normalized = newVaultAddress && ethers.isAddress(newVaultAddress)
+      ? ethers.getAddress(newVaultAddress)
+      : null;
+    if (normalized === activeVault) return;
+    activeVault = normalized;
+    clearEntries();
+    onUpdate([]);
+    if (activeVault) {
+      refresh();
+    }
+  }
+
   function recordRevertTelemetry({ code, title, detail, txHash = null, explorerUrl = null, blockNumber = null }) {
+    if (!activeVault) return;
     const now = Date.now();
     const blk = blockNumber || lastScannedBlock || null;
     addEntry({
@@ -207,48 +213,26 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
       txHash,
       explorerUrl: explorerUrl || (txHash ? `${config.explorerUrl}/tx/${txHash}` : null),
       blockNumber: blk,
-      timestamp: new Date(now).toISOString(),
       sortKey: (blk || 999999999) * 10000 + 9999,
     });
-    persistReverts();
     onUpdate(entries.slice());
   }
 
   function start() {
-    loadPersistedReverts();
-    refresh();
-    pollTimer = setInterval(refresh, 8000);
-
-    const targets = [config.vaultAddress, config.registryAddress].filter(Boolean);
-    if (config.wsRpcUrl && targets.length > 0) {
-      try {
-        wsProvider = new ethers.WebSocketProvider(config.wsRpcUrl, Number(config.chainId || 44005));
-        if (wsProvider.websocket) {
-          wsProvider.websocket.onerror = () => {};
-        }
-        wsProvider.on("error", () => {});
-        wsProvider.on({ address: targets }, (log) => {
-          const entry = decodeRawLog(log);
-          if (entry && addEntry(entry)) {
-            onUpdate(entries.slice());
-          }
-        });
-      } catch {
-        wsProvider = null;
-      }
-    }
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(refresh, 10000);
   }
 
   function stop() {
     if (pollTimer) clearInterval(pollTimer);
-    if (wsProvider) {
-      try {
-        wsProvider.destroy();
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
   }
 
-  return { start, stop, refresh, recordRevertTelemetry, getEntries: () => entries.slice() };
+  return {
+    start,
+    stop,
+    refresh,
+    setVaultAddress,
+    recordRevertTelemetry,
+    getEntries: () => entries.slice(),
+  };
 }
