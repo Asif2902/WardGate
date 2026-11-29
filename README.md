@@ -14,7 +14,7 @@
 
 ## Overview
 
-**WardGate v2** is a multi-user, non-custodial smart vault firewall and **Model Context Protocol (MCP)** payment gateway deployed live on the **QDay Aevum Testnet (`44005`)**. Any user can connect a desktop Web3 wallet (EIP-6963 multi-wallet discovery) directly in the browser—with zero self-hosting or CLI downloads—deploy their own isolated EIP-1167 smart vault (`~62k` gas), deposit and withdraw `tUSD8` (with 1-step EIP-2612 `Permit`), configure granular rolling spending limits and payment modes, and pair compatible AI agents (Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP clients) without ever exposing their main wallet private key.
+**WardGate v2** is a multi-user, non-custodial smart vault firewall and **Model Context Protocol (MCP)** payment gateway deployed live on the **QDay Aevum Testnet (`44005`)**. Any user can connect a desktop Web3 wallet (EIP-6963 multi-wallet discovery) directly in the browser—with zero self-hosting or CLI downloads—deploy their own isolated EIP-1167 smart vault (`~62k` gas), deposit and withdraw `tUSD8` (with 1-step EIP-2612 `Permit`), configure granular rolling spending limits and payment modes, and pair compatible AI agents (Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP clients) without ever exposing their main wallet private keys.
 
 ---
 
