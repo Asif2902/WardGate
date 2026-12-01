@@ -5,7 +5,11 @@
   "rewrites": [
     {
       "source": "/.well-known/oauth-protected-resource",
-      "destination": "/api/mcp"
+      "destination": "/api/mcp?wellKnown=oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/(.*)",
+      "destination": "/api/mcp?wellKnown=oauth-protected-resource"
     }
   ],
   "headers": [

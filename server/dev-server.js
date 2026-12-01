@@ -79,10 +79,14 @@ export function createWardGateServer() {
     const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     const pathname = parsedUrl.pathname;
 
-    // OAuth 2.1 / MCP Protected Resource Metadata discovery
-    if (pathname === "/.well-known/oauth-protected-resource") {
+    // OAuth 2.1 / MCP Protected Resource Metadata discovery (RFC 9728 root + path-suffixed)
+    if (
+      pathname === "/.well-known/oauth-protected-resource" ||
+      pathname.startsWith("/.well-known/oauth-protected-resource/")
+    ) {
       const proto = req.headers["x-forwarded-proto"] || "http";
       const base = `${proto}://${req.headers.host || `127.0.0.1:${PORT}`}`;
+      res.setHeader("Access-Control-Allow-Origin", "*");
       res.status(200).json({
         resource: `${base}/api/mcp`,
         bearer_methods_supported: ["header"],
