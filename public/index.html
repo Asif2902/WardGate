@@ -1325,8 +1325,8 @@
                     <div class="wg-field">
                       <label class="wg-label" for="select-mcp-custody">Key architecture</label>
                       <select id="select-mcp-custody" class="wg-select">
-                        <option value="envelope">Remote HTTP MCP (Split-Secret Encrypted)</option>
-                        <option value="self_custody">Self-Custody Local EIP-712 Signer</option>
+                        <option value="envelope">Remote HTTP MCP (Encrypted)</option>
+                        <option value="self_custody">Self-Custody Local Signer</option>
                       </select>
                       <span class="wg-helper">Remote HTTP works out of the box with zero local keys.</span>
                     </div>
@@ -1953,7 +1953,19 @@
           </div>
 
           <div class="wg-field">
-            <span class="wg-label">mcpServers configuration JSON</span>
+            <div class="wg-label-row">
+              <label class="wg-label" for="select-mcp-client-format">Client configuration format</label>
+            </div>
+            <select id="select-mcp-client-format" class="wg-select">
+              <option value="standard">Cursor / Claude Code / Windsurf (Streamable HTTP url)</option>
+              <option value="antigravity">Antigravity (mcp_config.json · serverUrl)</option>
+              <option value="vscode">VS Code (.vscode/mcp.json · type: http)</option>
+              <option value="claude_desktop">Claude Desktop (npx mcp-remote bridge)</option>
+            </select>
+          </div>
+
+          <div class="wg-field">
+            <span class="wg-label">MCP configuration JSON</span>
             <div class="wg-code-box">
               <button
                 type="button"
@@ -1967,9 +1979,12 @@
               <pre id="mcp-generated-json" class="wg-code-pre"></pre>
             </div>
           </div>
+
+          <div id="mcp-test-result" hidden></div>
         </div>
 
         <div class="wg-modal__footer">
+          <button type="button" id="btn-test-mcp-connection" class="wg-btn wg-btn--secondary">Test MCP connection</button>
           <button type="button" class="wg-btn wg-btn--primary" data-close-modal="mcp-token-dialog" autofocus>Done</button>
         </div>
       </div>

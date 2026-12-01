@@ -85,6 +85,7 @@ const state = {
   drawerTriggerEl: null,
   lastTracePayload: null,
   lastMcpJsonText: "",
+  lastMcpBundle: null,
   walletModalSelectedId: null,
   walletConnectPromise: null,
 };
@@ -3840,7 +3841,12 @@ function wireEvents() {
       const cooldownSeconds = BigInt($("input-mcp-cooldown").value.trim() || "5");
       const minReputationScore = Number($("input-mcp-min-rep").value.trim() || "70");
       const days = Number($("input-mcp-days").value.trim() || "14");
-      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + days * 86400);
+      let nowChainSec = Math.floor(Date.now() / 1000);
+      try {
+        const latestBlock = await state.rpcProvider?.getBlock("latest");
+        if (latestBlock?.timestamp) nowChainSec = Number(latestBlock.timestamp);
+      } catch {}
+      const expiresAt = BigInt(nowChainSec + days * 86400);
 
       if (autoApproveMaxTx > maxPerTx) {
         throw new Error("Auto-approve ceiling must be less than or equal to Max per payment.");
@@ -3933,21 +3939,19 @@ function wireEvents() {
         $("input-sandbox-mcp-token").value = res.json.mcpToken;
       }
 
-      const displaySnippet =
-        custodyMode === "self_custody"
-          ? {
-              ...res.json.mcpConfigJson,
-              selfCustodyLocalSignerNote: {
-                vaultAddress: vaultAddr,
-                sessionKeyAddress: sessionWallet.address,
-                sessionPrivateKeyShowOnce: sessionWallet.privateKey,
-              },
-            }
-          : res.json.mcpConfigJson;
-
-      state.lastMcpJsonText = JSON.stringify(displaySnippet, null, 2);
+      state.lastMcpBundle = {
+        endpoint: res.json.mcpEndpoint || `${window.location.origin}/api/mcp`,
+        token: res.json.mcpToken,
+        custodyMode,
+        vaultAddress: vaultAddr,
+        sessionKeyAddress: sessionWallet.address,
+        sessionPrivateKey: custodyMode === "self_custody" ? sessionWallet.privateKey : null,
+      };
+      $("select-mcp-client-format").value = "standard";
       $("mcp-generated-token").value = res.json.mcpToken;
-      renderSyntaxJson($("mcp-generated-json"), displaySnippet);
+      $("mcp-test-result").hidden = true;
+      $("mcp-test-result").replaceChildren();
+      renderSelectedMcpClientSnippet();
 
       await refreshLiveState();
       await state.audit?.refresh();
@@ -3955,6 +3959,161 @@ function wireEvents() {
     } catch (err) {
       const decoded = decodeError(err);
       showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  function renderSelectedMcpClientSnippet() {
+    const b = state.lastMcpBundle;
+    if (!b) return;
+    const fmt = $("select-mcp-client-format")?.value || "standard";
+    const authHeader = `Bearer ${b.token}`;
+    let snippet;
+
+    if (fmt === "antigravity") {
+      snippet = {
+        mcpServers: {
+          wardgate: {
+            serverUrl: b.endpoint,
+            headers: {
+              Authorization: authHeader,
+            },
+          },
+        },
+      };
+    } else if (fmt === "vscode") {
+      snippet = {
+        servers: {
+          wardgate: {
+            type: "http",
+            url: b.endpoint,
+            headers: {
+              Authorization: authHeader,
+            },
+          },
+        },
+      };
+    } else if (fmt === "claude_desktop") {
+      snippet = {
+        mcpServers: {
+          wardgate: {
+            command: "npx",
+            args: ["-y", "mcp-remote", b.endpoint, "--header", `Authorization:${authHeader}`],
+          },
+        },
+      };
+    } else {
+      snippet = {
+        mcpServers: {
+          wardgate: {
+            url: b.endpoint,
+            headers: {
+              Authorization: authHeader,
+            },
+          },
+        },
+      };
+    }
+
+    if (b.custodyMode === "self_custody" && b.sessionPrivateKey) {
+      snippet.selfCustodyLocalSignerNote = {
+        vaultAddress: b.vaultAddress,
+        sessionKeyAddress: b.sessionKeyAddress,
+        sessionPrivateKeyShowOnce: b.sessionPrivateKey,
+      };
+    }
+
+    state.lastMcpJsonText = JSON.stringify(snippet, null, 2);
+    renderSyntaxJson($("mcp-generated-json"), snippet);
+  }
+
+  $("select-mcp-client-format")?.addEventListener("change", renderSelectedMcpClientSnippet);
+
+  $("btn-test-mcp-connection")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const resultEl = $("mcp-test-result");
+    const token = $("mcp-generated-token").value.trim();
+    const endpoint = state.lastMcpBundle?.endpoint || `${window.location.origin}/api/mcp`;
+    if (!token) return;
+
+    setButtonLoading(btn, true);
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${token}`,
+      };
+
+      const initRes = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "wardgate-browser-verifier", version: "2.0.0" },
+          },
+        }),
+      });
+      const initJson = await initRes.json().catch(() => ({}));
+      if (!initRes.ok || initJson.error) {
+        throw new Error(initJson?.error?.message || `MCP initialize failed (HTTP ${initRes.status}).`);
+      }
+
+      const protoVer = initJson.result?.protocolVersion || "2025-03-26";
+      const postHeaders = { ...headers, "MCP-Protocol-Version": protoVer };
+
+      await fetch(endpoint, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      });
+
+      const listRes = await fetch(endpoint, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      });
+      const listJson = await listRes.json().catch(() => ({}));
+      const toolCount = listJson?.result?.tools?.length || 0;
+
+      const statusRes = await fetch(endpoint, {
+        method: "POST",
+        headers: postHeaders,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "wardgate_get_vault_status", arguments: {} },
+        }),
+      });
+      const statusJson = await statusRes.json().catch(() => ({}));
+      const statusText = statusJson?.result?.content?.[0]?.text || "{}";
+      const statusParsed = JSON.parse(statusText);
+      const avail = statusParsed?.balances?.availableTusd8 ?? "—";
+      const mode = statusParsed?.paymentMode || "ACTIVE";
+
+      resultEl.replaceChildren(
+        createCallout({
+          tone: "success",
+          title: `MCP handshake verified (${protoVer})`,
+          body: `Endpoint ${endpoint} responded with ${toolCount} tools · Vault ${shortHash(statusParsed.vaultAddress || "")} · ${avail} tUSD8 available · ${mode}.`,
+        })
+      );
+      resultEl.hidden = false;
+    } catch (err) {
+      resultEl.replaceChildren(
+        createCallout({
+          tone: "danger",
+          title: "MCP connection test failed",
+          body: err.message || String(err),
+        })
+      );
+      resultEl.hidden = false;
     } finally {
       setButtonLoading(btn, false);
     }

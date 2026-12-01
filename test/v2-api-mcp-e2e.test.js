@@ -381,11 +381,16 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   const crossRevokeJson = await crossRevoke.json();
   assert.equal(crossRevokeJson.revoked, false);
 
-  // 6. OAuth Protected Resource Discovery & Unauthenticated MCP Challenge
+  // 6. OAuth Protected Resource Discovery (root + RFC 9728 path-suffixed) & Unauthenticated MCP Challenge
   const wellKnown = await fetch(`${baseUrl}/.well-known/oauth-protected-resource`);
   assert.equal(wellKnown.status, 200);
   const wellKnownJson = await wellKnown.json();
   assert.equal(wellKnownJson.resource, `${baseUrl}/api/mcp`);
+
+  const wellKnownSuffixed = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/api/mcp`);
+  assert.equal(wellKnownSuffixed.status, 200);
+  const wellKnownSuffixedJson = await wellKnownSuffixed.json();
+  assert.equal(wellKnownSuffixedJson.resource, `${baseUrl}/api/mcp`);
 
   const unauthMcp = await fetch(`${baseUrl}/api/mcp`, {
     method: "POST",
@@ -395,13 +400,60 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   assert.equal(unauthMcp.status, 401);
   assert.match(unauthMcp.headers.get("www-authenticate") || "", /Bearer/i);
 
-  // 7. MCP Protocol Handshake & Tool Listing
+  // 7. MCP Protocol Handshake, Version Negotiation, Notifications, SSE Framing & Discovery Methods
   const initRpc = await callMcpRpc(alicePairJson.mcpToken, "initialize", {});
   assert.equal(initRpc.status, 200);
   assert.equal(initRpc.json.result.protocolVersion, "2025-03-26");
+  assert.ok(initRpc.headers.get("mcp-session-id"));
+
+  const initModernRpc = await callMcpRpc(alicePairJson.mcpToken, "initialize", {
+    protocolVersion: "2025-06-18",
+  });
+  assert.equal(initModernRpc.status, 200);
+  assert.equal(initModernRpc.json.result.protocolVersion, "2025-06-18");
+  assert.equal(initModernRpc.headers.get("mcp-protocol-version"), "2025-06-18");
+
+  const notifResp = await fetch(`${baseUrl}/api/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${alicePairJson.mcpToken}`,
+      "MCP-Protocol-Version": "2025-06-18",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  });
+  assert.equal(notifResp.status, 202);
+
+  const authGetResp = await fetch(`${baseUrl}/api/mcp`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${alicePairJson.mcpToken}` },
+  });
+  assert.equal(authGetResp.status, 405);
+  assert.match(authGetResp.headers.get("allow") || "", /POST/);
+
+  const ssePostResp = await fetch(`${baseUrl}/api/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${alicePairJson.mcpToken}`,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 77, method: "ping" }),
+  });
+  assert.equal(ssePostResp.status, 200);
+  assert.match(ssePostResp.headers.get("content-type") || "", /text\/event-stream/);
+  const sseText = await ssePostResp.text();
+  assert.match(sseText, /event: message/);
+  assert.match(sseText, /"id":77/);
 
   const listRpc = await callMcpRpc(alicePairJson.mcpToken, "tools/list", {});
   assert.equal(listRpc.json.result.tools.length, 6);
+
+  const resourcesRpc = await callMcpRpc(alicePairJson.mcpToken, "resources/list", {});
+  assert.deepEqual(resourcesRpc.json.result.resources, []);
+
+  const promptsRpc = await callMcpRpc(alicePairJson.mcpToken, "prompts/list", {});
+  assert.deepEqual(promptsRpc.json.result.prompts, []);
 
   // 8. Alice (AUTOMATIC mode) calls wardgate_fetch_x402 on /api/x402/trusted -> auto-settles & returns 200 OK!
   const aliceX402Call = await callMcpRpc(alicePairJson.mcpToken, "tools/call", {

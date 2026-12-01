@@ -271,7 +271,14 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
 
   function subscribeWsForVault(vaultAddr) {
     destroyWs();
-    if (!vaultAddr || !config.wsRpcUrl || !/^wss?:\/\//i.test(config.wsRpcUrl)) return;
+    if (
+      !vaultAddr ||
+      !config.wsRpcUrl ||
+      !/^wss?:\/\//i.test(config.wsRpcUrl) ||
+      /^wss?:\/\/rpc-test\.qday\.info\/?$/i.test(config.wsRpcUrl)
+    ) {
+      return;
+    }
     try {
       const targetVault = vaultAddr;
       wsProvider = new ethers.WebSocketProvider(config.wsRpcUrl, Number(config.chainId || 44005));
