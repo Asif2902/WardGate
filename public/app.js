@@ -484,6 +484,9 @@ function validateFormWithFocus(form) {
   const firstInvalid = form.querySelector(":invalid");
   if (firstInvalid) {
     firstInvalid.focus();
+    const label = form.querySelector(`label[for="${firstInvalid.id}"]`)?.textContent?.trim() || "Input";
+    const msg = firstInvalid.validationMessage || "Please enter a valid value.";
+    showToast("warning", `${label}: ${msg}`, null, "Check form fields");
   }
   return false;
 }
