@@ -8,6 +8,7 @@ import {
   wrapSessionPrivateKey,
 } from "../lib/crypto-envelope.js";
 import { resetDbForTests } from "../lib/db.js";
+import { decodeCustomErrorData as decodeBackendErrorData } from "../lib/errors.js";
 import { validateSafeX402Url } from "../lib/ssrf.js";
 import { encodeX402Header } from "../lib/x402.js";
 import { createWardGateServer } from "../server/dev-server.js";
@@ -183,7 +184,7 @@ test("split-secret HKDF+AES-256-GCM envelope binds MCP token, SERVER_PEPPER, and
   assert.throws(() => unwrapSessionPrivateKey(envelope, rawToken, vaultB));
 });
 
-test("SSRF guard blocks loopback, private RFC1918, and cloud metadata IPs while allowing self testbed", async () => {
+test("SSRF guard blocks IPv4, hex-normalized IPv4-mapped IPv6, NAT64, 6to4, metadata, and creds while allowing self testbed", async () => {
   await assert.rejects(() => validateSafeX402Url("http://127.0.0.1:22/ssh", baseUrl), /https/i);
   await assert.rejects(
     () => validateSafeX402Url("https://169.254.169.254/latest/meta-data/", baseUrl),
@@ -197,9 +198,57 @@ test("SSRF guard blocks loopback, private RFC1918, and cloud metadata IPs while 
     () => validateSafeX402Url("https://localhost:8443/api", baseUrl),
     /Blocked internal/i
   );
+  // Regression S1: WHATWG URL hex-normalized IPv4-mapped IPv6, NAT64, 6to4, credentials, and .localhost
+  await assert.rejects(
+    () => validateSafeX402Url("https://[::ffff:127.0.0.1]/admin", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://[::ffff:169.254.169.254]/latest/meta-data/", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://[0:0:0:0:0:ffff:127.0.0.1]/", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://[64:ff9b::127.0.0.1]/", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://[2002:7f00:0001::]/", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://198.18.0.1/", baseUrl),
+    /Blocked private/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://user:pass@example.com/", baseUrl),
+    /credentials/i
+  );
+  await assert.rejects(
+    () => validateSafeX402Url("https://foo.localhost/secret", baseUrl),
+    /Blocked internal/i
+  );
 
   const allowed = await validateSafeX402Url("/api/x402/trusted", baseUrl);
   assert.equal(allowed, `${baseUrl}/api/x402/trusted`);
+});
+
+test("Error decoder properly surfaces Solidity Error(string) and Panic(uint256) revert reasons", async () => {
+  const { ethers } = hh;
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  const errorData = `0x08c379a0${coder.encode(["string"], ["FiatTokenV2: invalid signature"]).slice(2)}`;
+  const panicData = `0x4e487b71${coder.encode(["uint256"], [0x11]).slice(2)}`;
+
+  const decodedErr = decodeBackendErrorData(errorData);
+  assert.equal(decodedErr.code, "RevertString");
+  assert.equal(decodedErr.detail, "FiatTokenV2: invalid signature");
+
+  const decodedPanic = decodeBackendErrorData(panicData);
+  assert.equal(decodedPanic.code, "Panic");
+  assert.match(decodedPanic.detail, /0x11/i);
 });
 
 test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual modes, and x402 anti-replay", async () => {
@@ -502,10 +551,90 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   assert.equal(await bobVault.vaultBalance(), 10_000_000n);
   assert.equal(await bobVault.availableBalance(), 9_900_000n);
 
-  // 11. Bob explicitly approves #0 on-chain; Bob's MCP agent polls wardgate_check_payment_status -> unlocks HTTP 200!
+  // Regression S4a: Unresolved quarantine item CANNOT be recorded as resolved in DB
+  const prematureRes = await fetch(`${baseUrl}/api/payments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": bobAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      action: "record_resolution",
+      vaultAddress: bobVaultAddr,
+      qId: 0,
+      status: "approved",
+      txHash: "0x" + "11".repeat(32),
+    }),
+  });
+  assert.equal(prematureRes.status, 409);
+
+  // 11. Bob explicitly approves #0 on-chain; test S4b/S4c (wrong status & fake txHash rejected) & S2 (verify_unlock auth)
   const approveTx = await bobVault.approveQuarantined(0);
   const approveReceipt = await approveTx.wait();
-  await fetch(`${baseUrl}/api/payments`, {
+
+  // Regression S4b: Wrong status conflicts with on-chain state -> 409
+  const wrongStatusRes = await fetch(`${baseUrl}/api/payments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": bobAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      action: "record_resolution",
+      vaultAddress: bobVaultAddr,
+      qId: 0,
+      status: "rejected",
+      txHash: approveReceipt.hash,
+    }),
+  });
+  assert.equal(wrongStatusRes.status, 409);
+
+  // Regression S4c: Fake/unrelated txHash rejected -> 400
+  const fakeTxRes = await fetch(`${baseUrl}/api/payments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": bobAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      action: "record_resolution",
+      vaultAddress: bobVaultAddr,
+      qId: 0,
+      status: "approved",
+      txHash: "0x" + "22".repeat(32),
+    }),
+  });
+  assert.equal(fakeTxRes.status, 400);
+
+  // Regression S2: Unauthenticated & cross-user verify_unlock MUST be blocked (cannot hijack/consume Bob's proof!)
+  const unauthUnlockRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "verify_unlock",
+      endpoint: "trusted",
+      vaultAddress: bobVaultAddr,
+      txHash: approveReceipt.hash,
+    }),
+  });
+  assert.equal(unauthUnlockRes.status, 401);
+
+  const crossUserUnlockRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": aliceAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      mode: "verify_unlock",
+      endpoint: "trusted",
+      vaultAddress: bobVaultAddr,
+      txHash: approveReceipt.hash,
+    }),
+  });
+  assert.equal(crossUserUnlockRes.status, 403);
+
+  const validRecordRes = await fetch(`${baseUrl}/api/payments`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -519,6 +648,7 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
       txHash: approveReceipt.hash,
     }),
   });
+  assert.equal(validRecordRes.status, 200);
 
   const bobCheckCall = await callMcpRpc(bobPairJson.mcpToken, "tools/call", {
     name: "wardgate_check_payment_status",
@@ -527,6 +657,97 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   const bobCheckResult = JSON.parse(bobCheckCall.json.result.content[0].text);
   assert.equal(bobCheckResult.status, "approved_and_settled");
   assert.equal(bobCheckResult.unlockedX402Data.unlocked, true);
+
+  // Regression B8: velocity_test returns COOLDOWN_DISABLED on 0s cooldown (does not spend tUSD8),
+  // and deterministically triggers CooldownActive at zero gas on >0s cooldown!
+  const zeroCdRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "velocity_test",
+      mcpToken: alicePairJson.mcpToken,
+      vaultAddress: aliceVaultAddr,
+    }),
+  });
+  const zeroCdJson = await zeroCdRes.json();
+  assert.equal(zeroCdJson.error?.code, "COOLDOWN_DISABLED");
+
+  // Reconfigure Alice's session with 15s cooldown, then verify velocity_test triggers primer + CooldownActive burst!
+  const nowSecVel = BigInt(Math.floor(Date.now() / 1000));
+  await (
+    await aliceVault.configureSession({
+      sessionKey: aliceSessionWallet.address,
+      expiresAt: nowSecVel + 86400n * 7n,
+      cooldownSeconds: 15n,
+      minReputationScore: 70,
+      maxPerTx: 1_000_000n,
+      autoApproveMaxTx: 500_000n,
+      dailyCap: 5_000_000n,
+      weeklyCap: 15_000_000n,
+      monthlyCap: 50_000_000n,
+      allowlistOnly: false,
+      requirePreApprovedIntent: false,
+    })
+  ).wait();
+
+  // Case 1: Cooldown is already active from Alice's recent x402 payment -> immediately blocks at 0 gas with NO primer tx!
+  const velActiveRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "velocity_test",
+      mcpToken: alicePairJson.mcpToken,
+      vaultAddress: aliceVaultAddr,
+    }),
+  });
+  const velActiveJson = await velActiveRes.json();
+  assert.equal(velActiveJson.ok, true);
+  assert.equal(velActiveJson.outcome, "reverted");
+  assert.equal(velActiveJson.error?.code, "CooldownActive");
+  assert.equal(velActiveJson.primerTxHash, null);
+
+  // Case 2: Advance time past 15s cooldown so cooldown is idle -> sends primer tx + immediate burst hits CooldownActive!
+  await hh.ethers.provider.send("evm_increaseTime", [20]);
+  await hh.ethers.provider.send("evm_mine", []);
+  const velIdleRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "velocity_test",
+      mcpToken: alicePairJson.mcpToken,
+      vaultAddress: aliceVaultAddr,
+    }),
+  });
+  const velIdleJson = await velIdleRes.json();
+  assert.equal(velIdleJson.ok, true);
+  assert.equal(velIdleJson.outcome, "reverted");
+  assert.equal(velIdleJson.error?.code, "CooldownActive");
+  assert.ok(velIdleJson.primerTxHash, "Expected real primer tx hash when cooldown started idle");
+
+  // Regression B10a: prompt_injection (hijack_recipient) quarantined -> recorded in Turso /api/payments!
+  await hh.ethers.provider.send("evm_increaseTime", [20]);
+  await hh.ethers.provider.send("evm_mine", []);
+  const hijackRes = await fetch(`${baseUrl}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: "prompt_injection",
+      attackType: "hijack_recipient",
+      mcpToken: alicePairJson.mcpToken,
+      vaultAddress: aliceVaultAddr,
+    }),
+  });
+  const hijackJson = await hijackRes.json();
+  assert.equal(hijackJson.outcome, "quarantined");
+
+  const alicePaymentsRes = await fetch(`${baseUrl}/api/payments?vault=${aliceVaultAddr}`, {
+    headers: { "X-WardGate-Session": aliceAuth.sessionToken },
+  });
+  const alicePaymentsJson = await alicePaymentsRes.json();
+  assert.ok(
+    alicePaymentsJson.items.some((i) => i.taskId === hijackJson.taskId && i.status === "quarantined"),
+    "prompt_injection quarantine should be persisted in /api/payments"
+  );
 
   // 12. Instant Off-Chain MCP Token Revocation (<50ms, 0 gas)
   const revokeResp = await fetch(`${baseUrl}/api/agents`, {

@@ -411,17 +411,34 @@ describe("WardGate V2 — Multi-User Factory, Limits, Modes, Relayed EIP-712 & S
       expect(evalUnattested.activeVoterCount).to.equal(1n);
       expect(evalUnattested.effectiveScore).to.be.at.most(65);
 
-      // 3. Feedback on attested merchant NEVER overwrites attestedScore (92)
+      // 3. Positive feedback on attested merchant NEVER drops effectiveScore (monotonicity & continuity at 0 -> 1 votes!)
       await networkHelpers.time.increase(12);
       await aliceVault
         .connect(aliceAgent)
         .executeAgentPayment(trustedMerchant.address, U("0.2"), ethers.id("real-pay-2"));
       await registryV2
         .connect(alice)
+        .submitVerifiedFeedback(trustedId, 94, "x402", "reliable", "ipfs://pos1", ethers.id("f4-pos"));
+      const evalTrustedPos = await registryV2.evaluateTrust(trustedMerchant.address);
+      expect(evalTrustedPos.attestedScore).to.equal(92n);
+      expect(evalTrustedPos.effectiveScore).to.be.at.least(92);
+
+      // Even a 100/100 review on a 75/100 attested merchant increases (never drops below 75)
+      await registryV2.connect(protocolAdmin).setAttestedScore(trustedMerchant.address, 75, "Mid-tier attestation");
+      await registryV2
+        .connect(alice)
+        .submitVerifiedFeedback(trustedId, 100, "x402", "perfect", "ipfs://pos2", ethers.id("f4-pos2"));
+      const evalMidPos = await registryV2.evaluateTrust(trustedMerchant.address);
+      expect(evalMidPos.effectiveScore).to.be.at.least(75);
+
+      // Restore 92/100 attestation and confirm single 0/100 griefing vote still cannot tank score below 70
+      await registryV2.connect(protocolAdmin).setAttestedScore(trustedMerchant.address, 92, "Trusted oracle");
+      await registryV2
+        .connect(alice)
         .submitVerifiedFeedback(trustedId, 0, "grief", "attempt", "ipfs://g", ethers.id("f4"));
       const evalTrusted = await registryV2.evaluateTrust(trustedMerchant.address);
       expect(evalTrusted.attestedScore).to.equal(92n);
-      expect(evalTrusted.effectiveScore).to.be.at.least(70); // 70% * 92 + 30% * ~29 = ~73, griefing defeated!
+      expect(evalTrusted.effectiveScore).to.be.at.least(70); // Attested prior protects against 1-voter griefing!
 
       // 4. Transferring attested ERC-8004 NFT to attacker clears attestation immediately!
       await registryV2

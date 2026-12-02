@@ -4,7 +4,7 @@
   "chainId": 44005,
   "rpcUrl": "https://rpc-test.qday.info",
   "explorerUrl": "https://explorer-test.qday.info",
-  "deployedAt": "2026-11-29T14:32:26.741Z",
+  "deployedAt": "2026-12-02T17:35:28.357Z",
   "deployer": "0x9AFe5CeF11fC10756faef213f7A30D9873B5d372",
   "contracts": {
     "tUSD8": {
@@ -18,11 +18,11 @@
       "explorer": "https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11"
     },
     "ERC8004RegistryV2": {
-      "address": "0x1826f4165e8Bc2363aeaDfA022be927266b36b1c",
-      "txHash": "0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356",
-      "blockNumber": 4436832,
-      "explorer": "https://explorer-test.qday.info/address/0x1826f4165e8Bc2363aeaDfA022be927266b36b1c",
-      "txExplorer": "https://explorer-test.qday.info/tx/0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356"
+      "address": "0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C",
+      "txHash": "0x74592743530935ff3eb0834b97306eda8129b5718acbb750db25311cf87a0bfa",
+      "blockNumber": 4703366,
+      "explorer": "https://explorer-test.qday.info/address/0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C",
+      "txExplorer": "https://explorer-test.qday.info/tx/0x74592743530935ff3eb0834b97306eda8129b5718acbb750db25311cf87a0bfa"
     },
     "WardGateVaultV2Implementation": {
       "address": "0x9e39A7e03a34B363debcd12F3472BD3e9eb82336",

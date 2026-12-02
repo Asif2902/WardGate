@@ -15,6 +15,7 @@
     "check:network": "node scripts/check-network.js",
     "deploy:aevum": "hardhat run scripts/deploy.js --network aevum",
     "deploy:v2": "hardhat run scripts/deploy-v2.js --network aevum",
+    "upgrade:registry-v2": "node scripts/upgrade-registry-v2.js",
     "bootstrap:aevum": "hardhat run scripts/bootstrap-testnet.js --network aevum",
     "dev": "node server/dev-server.js",
     "verify:live": "node scripts/verify-live-e2e.js"

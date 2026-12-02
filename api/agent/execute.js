@@ -5,6 +5,7 @@ import {
   getProvider,
   getRegistryContract,
   getVaultV2Contract,
+  verifyGenuineWardGateVault,
 } from "../../lib/chain.js";
 import {
   sha256Hex,
@@ -76,28 +77,7 @@ export default async function handler(req, res) {
   const trace = [];
 
   try {
-    // 1. Verify post-approval x402 unlock using a settled Quarantine Approval txHash
-    if (mode === "verify_unlock") {
-      const targetEndpoint = body.endpoint === "untrusted" ? "/api/x402/untrusted" : "/api/x402/trusted";
-      const txHash = String(body.txHash || "").trim();
-      const taskId = body.taskId ? normalizeTaskId(body.taskId) : null;
-      const vaultAddress = body.vaultAddress && ethers.isAddress(body.vaultAddress) ? body.vaultAddress : cfg.vaultAddress;
-      const retryResp = await callX402Http(`${baseUrl}${targetEndpoint}`, {
-        txHash,
-        taskId,
-        vaultAddress,
-      });
-      return res.status(200).json({
-        ok: retryResp.status === 200,
-        mode,
-        endpoint: targetEndpoint,
-        httpStatus: retryResp.status,
-        paymentResponse: retryResp.paymentResponseDecoded,
-        response: retryResp.body,
-      });
-    }
-
-    // 2. Authenticate caller (MCP Bearer token OR SIWE Owner Session + signed EIP-712 request)
+    // 1. Authenticate caller (MCP Bearer token OR SIWE Owner Session) for ALL execution & verification modes
     const session = getAuthenticatedSession(req);
     const rawMcpToken = String(body.mcpToken || "").trim();
 
@@ -113,6 +93,16 @@ export default async function handler(req, res) {
       if (!agentRecord) {
         return res.status(401).json({ ok: false, error: { code: "INVALID_MCP_TOKEN", title: "Invalid MCP Token", detail: "Provided MCP token is invalid, expired, or revoked." } });
       }
+      if (vaultAddress && vaultAddress.toLowerCase() !== agentRecord.vaultAddress.toLowerCase()) {
+        return res.status(403).json({
+          ok: false,
+          error: {
+            code: "VAULT_TOKEN_MISMATCH",
+            title: "Vault Scope Mismatch",
+            detail: "This MCP bearer token is scoped to a different smart vault.",
+          },
+        });
+      }
       vaultAddress = ethers.getAddress(agentRecord.vaultAddress);
       ownerAddress = ethers.getAddress(agentRecord.ownerAddress);
       if (agentRecord.envelope) {
@@ -120,6 +110,17 @@ export default async function handler(req, res) {
         sessionWallet = new ethers.Wallet(key);
       }
     } else if (session && vaultAddress) {
+      const genuine = await verifyGenuineWardGateVault(vaultAddress);
+      if (!genuine) {
+        return res.status(400).json({
+          ok: false,
+          error: {
+            code: "UNRECOGNIZED_VAULT",
+            title: "Unrecognized Vault Address",
+            detail: "The specified vault address was not deployed by the WardGate v2 factory.",
+          },
+        });
+      }
       const provider = getProvider();
       const vault = getVaultV2Contract(vaultAddress, provider);
       const onChainOwner = await vault.owner();
@@ -129,7 +130,7 @@ export default async function handler(req, res) {
           error: {
             code: "NOT_VAULT_OWNER",
             title: "Vault Ownership Mismatch",
-            detail: "You can only run Sandbox tests against vaults owned by your connected wallet.",
+            detail: "You can only execute or verify actions against vaults owned by your connected wallet.",
           },
         });
       }
@@ -145,8 +146,40 @@ export default async function handler(req, res) {
         error: {
           code: "AUTH_REQUIRED",
           title: "Authentication Required",
-          detail: "Sign in with your wallet (SIWE) or select an active MCP agent token to run live Sandbox executions.",
+          detail: "Sign in with your wallet (SIWE) or provide an active MCP agent token to run Sandbox actions.",
         },
+      });
+    }
+
+    // 2. Verify post-approval x402 unlock (authenticated to vault owner or vault-scoped MCP agent only)
+    if (mode === "verify_unlock") {
+      const targetEndpoint = body.endpoint === "untrusted" ? "/api/x402/untrusted" : "/api/x402/trusted";
+      const txHash = String(body.txHash || "").trim();
+      if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+        return res.status(400).json({
+          ok: false,
+          mode,
+          error: {
+            code: "INVALID_TX_HASH",
+            title: "Invalid Transaction Hash",
+            detail: "A valid 32-byte settlement transaction hash is required to verify x402 unlock.",
+          },
+        });
+      }
+      const taskId = body.taskId ? normalizeTaskId(body.taskId) : null;
+      const retryResp = await callX402Http(`${baseUrl}${targetEndpoint}`, {
+        txHash,
+        taskId,
+        vaultAddress,
+      });
+      return res.status(200).json({
+        ok: retryResp.status === 200,
+        mode,
+        endpoint: targetEndpoint,
+        vaultAddress,
+        httpStatus: retryResp.status,
+        paymentResponse: retryResp.paymentResponseDecoded,
+        response: retryResp.body,
       });
     }
 
@@ -325,23 +358,175 @@ export default async function handler(req, res) {
 
       trace.push({ step: "wardgate_vault_v2_firewall", ...paymentResult });
 
+      if (paymentResult.outcome === "quarantined" || paymentResult.outcome === "executed") {
+        await recordPaymentActivity({
+          vaultAddress,
+          ownerAddress,
+          sessionKeyAddress: sessionWallet?.address || body.signedRequest?.sessionKey || null,
+          agentId: agentRecord?.id || null,
+          agentName: agentRecord?.agentName || "Sandbox Injection Probe",
+          qId: paymentResult.quarantine?.qId ?? null,
+          taskId,
+          txHash: paymentResult.txHash || null,
+          recipient: targetRecipient,
+          amountUnits: targetAmount.toString(),
+          status: paymentResult.outcome,
+          modeAtCreation: modeLabel,
+          quarantineReason: paymentResult.quarantine?.reason || null,
+          agentReason: `Sandbox prompt_injection (${attackType}) testbed probe`,
+        });
+      }
+
       return res.status(200).json({
         ok: paymentResult.outcome === "reverted" || paymentResult.outcome === "quarantined",
         mode,
         attackType,
         outcome: paymentResult.outcome,
         blocked: paymentResult.outcome === "reverted" || paymentResult.outcome === "quarantined",
+        vaultAddress,
         taskId,
         quarantine: paymentResult.quarantine || null,
         error: paymentResult.error || null,
         txHash: paymentResult.txHash || null,
         explorerUrl: paymentResult.explorerUrl || null,
+        blockNumber: paymentResult.blockNumber || null,
         trace,
       });
     }
 
-    // Flow C: Direct Payment or Velocity Cooldown Check
-    if (mode === "velocity_test" || mode === "direct_payment") {
+    // Flow C1: Rapid-Fire Cooldown Circuit Breaker Test
+    if (mode === "velocity_test") {
+      const recipient = ethers.getAddress(body.recipient || cfg.trustedMerchantAddress);
+      const amountUnits = BigInt(body.amountUnits || cfg.pricing.trustedUnits);
+      const cooldownSeconds = Number(snap.session?.cooldownSeconds || 0);
+      const cooldownRemaining = Number(snap.session?.cooldownRemaining || 0);
+
+      if (cooldownSeconds <= 0) {
+        return res.status(200).json({
+          ok: false,
+          mode,
+          outcome: "reverted",
+          vaultAddress,
+          taskId,
+          error: {
+            code: "COOLDOWN_DISABLED",
+            title: "Cooldown Is Disabled (0s)",
+            detail:
+              "This session has a 0-second cooldown. Configure a cooldown ≥ 5s in Vault & Policy → Spending rules to test rapid-fire loop protection.",
+          },
+          trace,
+        });
+      }
+
+      let primerResult = null;
+      if (cooldownRemaining <= 0) {
+        // Cooldown window is currently idle: send a real on-chain primer payment to start the contract cooldown clock,
+        // then immediately dispatch a back-to-back burst payment inside that window to verify CooldownActive at zero gas.
+        const primerTaskId = normalizeTaskId(`sandbox-velocity-primer-${Date.now()}`);
+        primerResult = await executeVaultV2Payment({
+          vaultAddress,
+          sessionWallet,
+          signedRequest: body.signedRequest || null,
+          signature: body.signature || null,
+          recipient,
+          amountUnits,
+          taskId: primerTaskId,
+          broadcastReverts: false,
+        });
+        trace.push({
+          step: "velocity_primer_payment",
+          note: "Cooldown was idle; sent real primer payment to start on-chain cooldown clock.",
+          ...primerResult,
+        });
+
+        if (primerResult.outcome === "executed" || primerResult.outcome === "quarantined") {
+          await recordPaymentActivity({
+            vaultAddress,
+            ownerAddress,
+            sessionKeyAddress: sessionWallet?.address || body.signedRequest?.sessionKey || null,
+            agentId: agentRecord?.id || null,
+            agentName: agentRecord?.agentName || "Sandbox Cooldown Probe",
+            qId: primerResult.quarantine?.qId ?? null,
+            taskId: primerTaskId,
+            txHash: primerResult.txHash || null,
+            recipient,
+            amountUnits: amountUnits.toString(),
+            status: primerResult.outcome,
+            modeAtCreation: modeLabel,
+            quarantineReason: primerResult.quarantine?.reason || null,
+            agentReason: "Sandbox rapid-fire cooldown primer payment",
+          });
+        } else {
+          return res.status(200).json({
+            ok: false,
+            mode,
+            outcome: primerResult.outcome,
+            vaultAddress,
+            taskId: primerTaskId,
+            error: primerResult.error || null,
+            trace,
+          });
+        }
+      }
+
+      const burstTaskId = normalizeTaskId(`sandbox-velocity-burst-${Date.now()}`);
+      const burstResult = await executeVaultV2Payment({
+        vaultAddress,
+        sessionWallet,
+        signedRequest: null,
+        signature: null,
+        recipient,
+        amountUnits,
+        taskId: burstTaskId,
+        broadcastReverts: false,
+      });
+
+      trace.push({
+        step: "velocity_rapid_fire_probe",
+        cooldownSeconds,
+        ...burstResult,
+      });
+
+      if (burstResult.outcome === "executed" || burstResult.outcome === "quarantined") {
+        await recordPaymentActivity({
+          vaultAddress,
+          ownerAddress,
+          sessionKeyAddress: sessionWallet?.address || null,
+          agentId: agentRecord?.id || null,
+          agentName: agentRecord?.agentName || "Sandbox Cooldown Probe",
+          qId: burstResult.quarantine?.qId ?? null,
+          taskId: burstTaskId,
+          txHash: burstResult.txHash || null,
+          recipient,
+          amountUnits: amountUnits.toString(),
+          status: burstResult.outcome,
+          modeAtCreation: modeLabel,
+          quarantineReason: burstResult.quarantine?.reason || null,
+          agentReason: "Sandbox rapid-fire cooldown burst payment",
+        });
+      }
+
+      return res.status(200).json({
+        ok: burstResult.outcome === "reverted" && burstResult.error?.code === "CooldownActive",
+        mode,
+        outcome: burstResult.outcome,
+        vaultAddress,
+        taskId: burstTaskId,
+        primerTxHash: primerResult?.txHash || null,
+        primerOutcome: primerResult?.outcome || null,
+        primerQuarantine: primerResult?.quarantine || null,
+        txHash: burstResult.txHash || primerResult?.txHash || null,
+        explorerUrl: burstResult.explorerUrl || primerResult?.explorerUrl || null,
+        blockNumber: burstResult.blockNumber || primerResult?.blockNumber || null,
+        execution: burstResult.execution || null,
+        quarantine: burstResult.quarantine || null,
+        error: burstResult.error || null,
+        trace,
+      });
+    }
+
+    // Flow C2: Direct Payment Execution
+    if (mode === "direct_payment") {
       const recipient = ethers.getAddress(body.recipient || cfg.trustedMerchantAddress);
       const amountUnits = BigInt(body.amountUnits || cfg.pricing.trustedUnits);
 
@@ -376,7 +561,7 @@ export default async function handler(req, res) {
       });
 
       return res.status(200).json({
-        ok: true,
+        ok: paymentResult.outcome !== "reverted",
         mode,
         outcome: paymentResult.outcome,
         vaultAddress,

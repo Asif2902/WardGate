@@ -72,7 +72,7 @@ Remediates v1 reputation manipulation vectors:
 |---|---|---|
 | **`WardGateVaultFactory` (V2 Multi-User)** | [`0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`](https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b) | [`0x59a095...574c87`](https://explorer-test.qday.info/tx/0x59a095d879a98dd5abe42243b4f830f3121bcd6ec33f601340a540e112574c87) (`#4436838`) |
 | **`WardGateVaultV2` Implementation** | [`0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`](https://explorer-test.qday.info/address/0x9e39A7e03a34B363debcd12F3472BD3e9eb82336) | [`0x157bb6...ee075a`](https://explorer-test.qday.info/tx/0x157bb66c5387aee7cff2040c49fbc563ce5a575fe3d65734bd7613e150ee075a) (`#4436835`) |
-| **`ERC8004RegistryV2` (Sybil-Hardened)** | [`0x1826f4165e8Bc2363aeaDfA022be927266b36b1c`](https://explorer-test.qday.info/address/0x1826f4165e8Bc2363aeaDfA022be927266b36b1c) | [`0x29f2e6...3a6356`](https://explorer-test.qday.info/tx/0x29f2e649a63b59d96bb8d0e40203e8fb5c6f0011be61f8cbcfaaae2b203a6356) (`#4436832`) |
+| **`ERC8004RegistryV2` (Sybil-Hardened)** | [`0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C`](https://explorer-test.qday.info/address/0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C) | [`0x745927...7a0bfa`](https://explorer-test.qday.info/tx/0x74592743530935ff3eb0834b97306eda8129b5718acbb750db25311cf87a0bfa) (`#4703366`) |
 | **`tUSD8` Stablecoin (6 Decimals + EIP-2612 Permit)** | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | Official Testnet Asset |
 | **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) | Canonical Batch Reader |
 | **Testbed Attested Oracle (`92/100`)** | [`0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`](https://explorer-test.qday.info/address/0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE) | Sandbox Reference (`/api/x402/trusted`) |
@@ -162,7 +162,7 @@ Configure the following in Vercel Project Settings (**never** upload `DEPLOYER_P
 - `EXPLORER_URL=https://explorer-test.qday.info`
 - `TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483`
 - `MULTICALL3_ADDRESS=0xcA11bde05977b3631167028862bE2a173976CA11`
-- `REGISTRY_V2_ADDRESS=0x1826f4165e8Bc2363aeaDfA022be927266b36b1c`
+- `REGISTRY_V2_ADDRESS=0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C`
 - `VAULT_V2_IMPLEMENTATION_ADDRESS=0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`
 - `VAULT_FACTORY_ADDRESS=0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`
 - `TRUSTED_MERCHANT_ADDRESS=0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`

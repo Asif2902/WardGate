@@ -7,6 +7,7 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 
 const ERC20_ABI = [
   "function name() view returns (string)",
+  "function version() view returns (string)",
   "function symbol() view returns (string)",
   "function decimals() view returns (uint8)",
   "function totalSupply() view returns (uint256)",
@@ -16,6 +17,7 @@ const ERC20_ABI = [
   "function transfer(address to, uint256 value) returns (bool)",
   "function nonces(address owner) view returns (uint256)",
   "function DOMAIN_SEPARATOR() view returns (bytes32)",
+  "function eip712Domain() view returns (bytes1 fields, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions)",
   "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
 ];
 

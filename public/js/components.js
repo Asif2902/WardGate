@@ -50,22 +50,35 @@ export function createButton({
   return btn;
 }
 
-export function setButtonLoading(btn, loading) {
+export function setButtonLoading(btn, loading, { preserveDom = false } = {}) {
   if (!btn) return;
   if (loading) {
-    btn.dataset.prevWidth = `${btn.offsetWidth}px`;
-    btn.style.minInlineSize = btn.dataset.prevWidth;
-    btn.dataset.prevHtml = btn.innerHTML;
+    if (!btn.classList.contains("is-loading")) {
+      btn.dataset.prevWidth = `${btn.offsetWidth}px`;
+      btn.style.minInlineSize = btn.dataset.prevWidth;
+      btn.dataset.prevHtml = btn.innerHTML;
+    }
+    const spinnerHtml =
+      '<span class="wg-spinner" aria-hidden="true"></span><span class="visually-hidden">Working</span>';
     btn.disabled = true;
     btn.classList.add("is-loading");
-    btn.innerHTML = '<span class="wg-spinner" aria-hidden="true"></span><span class="visually-hidden">Working</span>';
+    btn.innerHTML = spinnerHtml;
+    btn.dataset.loadingHtml = btn.innerHTML;
   } else {
-    btn.disabled = false;
     btn.classList.remove("is-loading");
-    if (btn.dataset.prevHtml !== undefined) {
-      btn.innerHTML = btn.dataset.prevHtml;
-      delete btn.dataset.prevHtml;
+    const wasUpdatedByState =
+      preserveDom ||
+      (btn.dataset.loadingHtml !== undefined && btn.innerHTML !== btn.dataset.loadingHtml);
+    if (!wasUpdatedByState) {
+      btn.disabled = false;
+      if (btn.dataset.prevHtml !== undefined) {
+        btn.innerHTML = btn.dataset.prevHtml;
+      }
+    } else if (!preserveDom) {
+      btn.disabled = false;
     }
+    delete btn.dataset.prevHtml;
+    delete btn.dataset.loadingHtml;
     btn.style.minInlineSize = "";
   }
 }

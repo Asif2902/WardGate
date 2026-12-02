@@ -5,23 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>WardGate — Multi-User Payment Firewall &amp; MCP Gateway for AI Agents</title>
     <link rel="icon" type="image/jpeg" href="/assets/wardgate-logo.jpg" />
-    <script>
-      (function () {
-        try {
-          localStorage.removeItem("wardgate_theme");
-          var saved = localStorage.getItem("wardgate_theme_v2");
-          if (!saved) {
-            var m = document.cookie.match(/(?:^|;\s*)wardgate_theme_v2=(system|light|dark)(?:;|$)/);
-            saved = m ? m[1] : null;
-          }
-          if (saved === "light" || saved === "dark") {
-            document.documentElement.setAttribute("data-theme", saved);
-          } else {
-            document.documentElement.removeAttribute("data-theme");
-          }
-        } catch {}
-      })();
-    </script>
+    <script src="/js/theme-init.js"></script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -200,7 +184,7 @@
                   <span data-icon="chevronDown" data-size="16"></span>
                 </button>
 
-                <div id="wallet-dropdown" class="wg-wallet-dropdown" role="menu" hidden>
+                <div id="wallet-dropdown" class="wg-wallet-dropdown" role="region" aria-label="Wallet account and actions" hidden>
                   <div class="wg-wallet-dropdown__head">
                     <div id="wallet-dropdown-chip-slot"></div>
                     <span class="wg-helper" id="wallet-dropdown-role">Read-only</span>
@@ -217,32 +201,34 @@
                     </div>
                   </div>
 
-                  <button type="button" id="btn-switch-net" class="wg-menu-item" role="menuitem" hidden>
-                    <span data-icon="alertTriangle" data-size="16"></span>
-                    <span>Switch to QDay 44005</span>
-                  </button>
+                  <div role="menu" aria-label="Wallet actions">
+                    <button type="button" id="btn-switch-net" class="wg-menu-item" role="menuitem" hidden>
+                      <span data-icon="alertTriangle" data-size="16"></span>
+                      <span>Switch to QDay 44005</span>
+                    </button>
 
-                  <button type="button" id="btn-dropdown-theme" class="wg-menu-item" role="menuitem">
-                    <span data-icon="moon" data-size="16"></span>
-                    <span id="dropdown-theme-label">Switch theme</span>
-                  </button>
+                    <button type="button" id="btn-dropdown-theme" class="wg-menu-item" role="menuitem">
+                      <span data-icon="moon" data-size="16"></span>
+                      <span id="dropdown-theme-label">Switch theme</span>
+                    </button>
 
-                  <hr class="wg-menu-divider" />
+                    <hr class="wg-menu-divider" />
 
-                  <button type="button" id="btn-dropdown-revoke" class="wg-menu-item wg-menu-item--danger" role="menuitem">
-                    <span data-icon="power" data-size="16"></span>
-                    <span>Emergency revoke all</span>
-                  </button>
+                    <button type="button" id="btn-dropdown-revoke" class="wg-menu-item wg-menu-item--danger" role="menuitem">
+                      <span data-icon="power" data-size="16"></span>
+                      <span>Emergency revoke all</span>
+                    </button>
 
-                  <button type="button" id="btn-switch-wallet" class="wg-menu-item" role="menuitem">
-                    <span data-icon="wallet" data-size="16"></span>
-                    <span>Switch wallet</span>
-                  </button>
+                    <button type="button" id="btn-switch-wallet" class="wg-menu-item" role="menuitem">
+                      <span data-icon="wallet" data-size="16"></span>
+                      <span>Switch wallet</span>
+                    </button>
 
-                  <button type="button" id="btn-disconnect" class="wg-menu-item" role="menuitem">
-                    <span data-icon="x" data-size="16"></span>
-                    <span>Disconnect wallet</span>
-                  </button>
+                    <button type="button" id="btn-disconnect" class="wg-menu-item" role="menuitem">
+                      <span data-icon="x" data-size="16"></span>
+                      <span>Disconnect wallet</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1690,10 +1676,11 @@
                     <code class="wg-inline-code">ERC8004RegistryV2.sol</code> gates community reviews on verified vault settlements (&ge; 0.05 tUSD8, 1 active vote per owner) and caps unattested identities at &le; 65/100 so they pause safely in Quarantine under the default 70 floor.
                   </p>
                   <div class="wg-code-box">
-                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="bayesian = (5 * 35 + verifiedScoreSum) / (5 + activeUniqueVaultVoters)" aria-label="Copy Bayesian formula" title="Copy">
+                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="prior = attested ? attestedScore : 35; bayesian = (5 * prior + verifiedScoreSum) / (5 + activeUniqueVaultVoters)" aria-label="Copy Bayesian formula" title="Copy">
                       <span data-icon="copy" data-size="16"></span>
                     </button>
-                    <pre class="wg-code-pre">bayesian = (5 * 35 + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
+                    <pre class="wg-code-pre">prior = attested ? attestedScore : 35
+bayesian = (5 * prior + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
                   </div>
                   <div id="doc-escrow-callout"></div>
 

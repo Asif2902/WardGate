@@ -11,6 +11,9 @@ const REASON_NAMES = {
   0: "Low trust score",
   1: "Manual approval mode",
   2: "Above auto-approve ceiling",
+  LOW_TRUST_SCORE: "Low trust score",
+  MANUAL_MODE: "Manual approval mode",
+  ABOVE_AUTO_CEILING: "Above auto-approve ceiling",
 };
 
 const EVENT_METADATA = {
@@ -141,6 +144,16 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
 
   function addEntry(entry) {
     if (seenKeys.has(entry.id)) return false;
+    // If an on-chain decoded log arrives for a txHash that previously had an off-chain archive placeholder, replace the placeholder.
+    if (!entry.isOffchainArchive && entry.txHash) {
+      const txLower = entry.txHash.toLowerCase();
+      for (let i = entries.length - 1; i >= 0; i -= 1) {
+        if (entries[i].isOffchainArchive && entries[i].txHash?.toLowerCase() === txLower) {
+          seenKeys.delete(entries[i].id);
+          entries.splice(i, 1);
+        }
+      }
+    }
     seenKeys.add(entry.id);
     entries.unshift(entry);
     entries.sort((a, b) => b.sortKey - a.sortKey);
@@ -346,9 +359,114 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
     onUpdate(entries.slice());
   }
 
+  function mergeOffchainActivities(items) {
+    if (!activeVault || !Array.isArray(items) || items.length === 0) return;
+    const onChainTxSet = new Set(
+      entries
+        .filter((e) => !e.isOffchainArchive && e.txHash)
+        .map((e) => e.txHash.toLowerCase())
+    );
+
+    let changed = false;
+    for (const item of items) {
+      if (!item || !item.id) continue;
+      if (item.vaultAddress && item.vaultAddress.toLowerCase() !== activeVault.toLowerCase()) continue;
+
+      const primaryTx = item.txHash || null;
+      const resolveTx = item.resolveTxHash || null;
+      const status = String(item.status || "").toLowerCase();
+      const amountLabel = item.amountUnits ? fmtUsd(item.amountUnits) : "—";
+      const recShort = item.recipient ? shortAddr(item.recipient) : "—";
+      const agentTag = item.agentName ? ` via ${item.agentName}` : "";
+
+      if (primaryTx && !onChainTxSet.has(primaryTx.toLowerCase())) {
+        let type = "PaymentExecuted";
+        let label = "Payment settled";
+        let icon = "checkCircle";
+        let severity = "success";
+        let summary = `Paid ${amountLabel} to ${recShort}${agentTag}`;
+
+        if (status === "quarantined" || status === "approved" || status === "rejected") {
+          type = "PaymentQuarantined";
+          label = "Payment held for review";
+          icon = "shieldAlert";
+          severity = "warning";
+          const reasonText = REASON_NAMES[item.quarantineReason] || item.quarantineReason || "Held for review";
+          summary = `Held #${item.qId ?? "?"} (${reasonText}): ${amountLabel} to ${recShort}${agentTag}`;
+        }
+
+        const archiveId = `archive-${item.id}-primary`;
+        const added = addEntry({
+          id: archiveId,
+          isOffchainArchive: true,
+          type,
+          rawName: `${type} (archived)`,
+          label,
+          icon,
+          severity,
+          summary,
+          decodedArgs: {
+            source: "Turso vault activity archive (older than RPC block scan window)",
+            agentName: item.agentName || null,
+            recipient: item.recipient || null,
+            amountUnits: item.amountUnits || null,
+            status: item.status || null,
+            taskId: item.taskId || null,
+            x402Url: item.x402Url || null,
+            reason: item.agentReason || null,
+          },
+          txHash: primaryTx,
+          explorerUrl: `${config.explorerUrl}/tx/${primaryTx}`,
+          blockNumber: null,
+          timestamp: item.createdAt ? new Date(Number(item.createdAt) * 1000).toISOString() : null,
+          sortKey: Number(item.createdAt || 0),
+        });
+        if (added) changed = true;
+      }
+
+      if (resolveTx && !onChainTxSet.has(resolveTx.toLowerCase()) && (status === "approved" || status === "rejected")) {
+        const isApproved = status === "approved";
+        const type = isApproved ? "QuarantineApproved" : "QuarantineRejected";
+        const archiveId = `archive-${item.id}-resolve`;
+        const added = addEntry({
+          id: archiveId,
+          isOffchainArchive: true,
+          type,
+          rawName: `${type} (archived)`,
+          label: isApproved ? "Held payment approved" : "Held payment rejected",
+          icon: isApproved ? "checkCircle" : "xCircle",
+          severity: isApproved ? "success" : "info",
+          summary: isApproved
+            ? `Approved #${item.qId ?? "?"} and released ${amountLabel} to ${recShort}`
+            : `Rejected #${item.qId ?? "?"}, unlocked ${amountLabel}, and refunded window budget`,
+          decodedArgs: {
+            source: "Turso vault activity archive (older than RPC block scan window)",
+            qId: item.qId ?? null,
+            recipient: item.recipient || null,
+            amountUnits: item.amountUnits || null,
+            status: item.status,
+          },
+          txHash: resolveTx,
+          explorerUrl: `${config.explorerUrl}/tx/${resolveTx}`,
+          blockNumber: null,
+          timestamp: item.resolvedAt ? new Date(Number(item.resolvedAt) * 1000).toISOString() : null,
+          sortKey: Number(item.resolvedAt || item.createdAt || 0) + 1,
+        });
+        if (added) changed = true;
+      }
+    }
+
+    if (changed) {
+      onUpdate(entries.slice());
+    }
+  }
+
   function start() {
     if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(refresh, 10000);
+    pollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      refresh();
+    }, 15000);
     if (activeVault && !wsProvider) {
       subscribeWsForVault(activeVault);
     }
@@ -367,6 +485,7 @@ export function createAuditController({ config, rpcProvider, onUpdate }) {
     setLookbackBlocks,
     getLookbackBlocks: () => lookbackBlocks,
     recordRevertTelemetry,
+    mergeOffchainActivities,
     getEntries: () => entries.slice(),
   };
 }

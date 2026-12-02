@@ -329,7 +329,10 @@ contract ERC8004RegistryV2 is ERC721URIStorage, Ownable, IERC8004RegistryV2 {
 
     function _computeBayesianCommunityScore(uint256 agentId) internal view returns (uint8) {
         uint256 voters = _activeVoterCount[agentId];
-        uint256 numerator = BAYESIAN_PRIOR_WEIGHT * uint256(BAYESIAN_PRIOR_SCORE) + _verifiedScoreSum[agentId];
+        uint256 priorScore = _hasAttestation[agentId]
+            ? uint256(_attestedScore[agentId])
+            : uint256(BAYESIAN_PRIOR_SCORE);
+        uint256 numerator = BAYESIAN_PRIOR_WEIGHT * priorScore + _verifiedScoreSum[agentId];
         uint256 denominator = BAYESIAN_PRIOR_WEIGHT + voters;
         return uint8((numerator + (denominator / 2)) / denominator);
     }
@@ -348,12 +351,10 @@ contract ERC8004RegistryV2 is ERC721URIStorage, Ownable, IERC8004RegistryV2 {
             return uint8(unattested);
         }
 
-        uint256 baseScore;
-        if (_activeVoterCount[agentId] == 0) {
-            baseScore = _attestedScore[agentId];
-        } else {
-            baseScore = (uint256(_attestedScore[agentId]) * 70 + uint256(bayesian) * 30 + 50) / 100;
-        }
+        // For attested entities, the Bayesian community score is anchored at `attestedScore` (weight 5),
+        // ensuring continuity at 0 -> 1 votes and strict monotonicity (positive reviews >= attestedScore
+        // never decrease the effective score, while sustained negative community consensus can lower it).
+        uint256 baseScore = (uint256(_attestedScore[agentId]) * 70 + uint256(bayesian) * 30 + 50) / 100;
 
         uint256 finalScore = baseScore > penalty ? baseScore - penalty : 0;
         if (finalScore > MAX_SCORE) finalScore = MAX_SCORE;

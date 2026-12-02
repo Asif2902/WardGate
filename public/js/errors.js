@@ -253,12 +253,30 @@ export function decodeCustomErrorData(hexData) {
         title: "Permission required",
         detail: "Your connected wallet is not authorized to update protocol attestations.",
       };
-    default:
+    case "Error": {
+      const reason = String(args[0] || "").trim();
+      return {
+        code: "RevertString",
+        title: "Transaction reverted",
+        detail: reason || "The contract rejected this call. Review parameters and retry.",
+      };
+    }
+    case "Panic": {
+      const panicCode = args[0] !== undefined ? `0x${BigInt(args[0]).toString(16)}` : "unknown";
+      return {
+        code: "Panic",
+        title: "Contract panic",
+        detail: `The contract aborted with Solidity panic code ${panicCode}.`,
+      };
+    }
+    default: {
+      const argSummary = args && args.length > 0 ? `: ${Array.from(args).map(String).join(", ")}` : "";
       return {
         code: parsed.name,
         title: "Transaction reverted",
-        detail: `The contract rejected this call (${parsed.name}). Review parameters and retry.`,
+        detail: `The contract rejected this call (${parsed.name}${argSummary}). Review parameters and retry.`,
       };
+    }
   }
 }
 

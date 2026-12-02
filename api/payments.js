@@ -26,6 +26,11 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: "Valid vault query parameter required." });
     }
 
+    const genuine = await verifyGenuineWardGateVault(vaultAddress);
+    if (!genuine) {
+      return res.status(400).json({ ok: false, error: "Unrecognized WardGate vault address." });
+    }
+
     const vault = getVaultV2Contract(vaultAddress, provider);
     const onChainOwner = await vault.owner();
     if (onChainOwner.toLowerCase() !== session.address.toLowerCase()) {
@@ -35,7 +40,9 @@ export default async function handler(req, res) {
       });
     }
 
-    const items = await listPaymentActivities(vaultAddress, Number(req.query?.limit || 50));
+    const rawLimit = Number(req.query?.limit || 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.trunc(rawLimit)), 200) : 50;
+    const items = await listPaymentActivities(vaultAddress, limit);
     return res.status(200).json({
       ok: true,
       vaultAddress: ethers.getAddress(vaultAddress),
@@ -95,7 +102,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: result.outcome !== "reverted", ...result });
     }
 
-    // 2. Owner records on-chain Quarantine Approve / Reject resolution from browser UI
+    // 2. Owner records on-chain Quarantine Approve / Reject resolution from browser UI (verified on-chain)
     if (action === "record_resolution") {
       const session = getAuthenticatedSession(req);
       if (!session) {
@@ -103,25 +110,104 @@ export default async function handler(req, res) {
       }
 
       const { vaultAddress, qId, status, txHash } = body;
-      if (!ethers.isAddress(vaultAddress) || qId === undefined) {
-        return res.status(400).json({ ok: false, error: "vaultAddress and qId are required." });
+      const numericQId = Number(qId);
+      if (
+        !ethers.isAddress(vaultAddress) ||
+        qId === undefined ||
+        qId === null ||
+        !Number.isInteger(numericQId) ||
+        numericQId < 0
+      ) {
+        return res.status(400).json({ ok: false, error: "Valid vaultAddress and non-negative integer qId are required." });
       }
 
-      const vault = getVaultV2Contract(vaultAddress, provider);
+      const genuine = await verifyGenuineWardGateVault(vaultAddress);
+      if (!genuine) {
+        return res.status(400).json({ ok: false, error: "Unrecognized WardGate vault address." });
+      }
+
+      const checksumVault = ethers.getAddress(vaultAddress);
+      const vault = getVaultV2Contract(checksumVault, provider);
       const onChainOwner = await vault.owner();
       if (onChainOwner.toLowerCase() !== session.address.toLowerCase()) {
         return res.status(403).json({ ok: false, error: "Only the vault owner can update resolution metadata." });
       }
 
-      const normalizedStatus = status === "approved" ? "approved" : "rejected";
+      let payment;
+      let meta;
+      try {
+        [payment, meta] = await vault.getQuarantineItem(BigInt(numericQId));
+      } catch {
+        return res.status(404).json({ ok: false, error: `Quarantine item #${numericQId} was not found on-chain.` });
+      }
+
+      if (!payment.resolved) {
+        return res.status(409).json({
+          ok: false,
+          error: `Quarantine item #${numericQId} is not yet resolved on-chain.`,
+        });
+      }
+
+      const onChainStatus = meta.approved ? "approved" : "rejected";
+      if (status !== undefined && status !== null && String(status) !== onChainStatus) {
+        return res.status(409).json({
+          ok: false,
+          error: `Submitted status '${status}' conflicts with on-chain resolution '${onChainStatus}'.`,
+        });
+      }
+
+      let verifiedTxHash = null;
+      if (txHash !== undefined && txHash !== null && String(txHash).trim() !== "") {
+        const cleanTxHash = String(txHash).trim();
+        if (!/^0x[0-9a-fA-F]{64}$/.test(cleanTxHash)) {
+          return res.status(400).json({ ok: false, error: "Invalid transaction hash format." });
+        }
+
+        const receipt = await provider.getTransactionReceipt(cleanTxHash);
+        if (!receipt || Number(receipt.status) !== 1) {
+          return res.status(400).json({
+            ok: false,
+            error: "Resolution transaction receipt was not found or reverted on-chain.",
+          });
+        }
+
+        const expectedEvent = meta.approved ? "QuarantineApproved" : "QuarantineRejected";
+        let matchedEvent = false;
+        for (const log of receipt.logs || []) {
+          if (String(log.address || "").toLowerCase() !== checksumVault.toLowerCase()) continue;
+          try {
+            const parsed = vault.interface.parseLog({ topics: log.topics, data: log.data });
+            if (parsed && parsed.name === expectedEvent && BigInt(parsed.args.qId) === BigInt(numericQId)) {
+              matchedEvent = true;
+              break;
+            }
+          } catch {
+            // Skip unrelated logs
+          }
+        }
+
+        if (!matchedEvent) {
+          return res.status(400).json({
+            ok: false,
+            error: `Transaction ${cleanTxHash} did not emit ${expectedEvent} for qId #${numericQId} on vault ${checksumVault}.`,
+          });
+        }
+        verifiedTxHash = cleanTxHash;
+      }
+
       await markQuarantineActivityResolved({
-        vaultAddress,
-        qId,
-        status: normalizedStatus,
-        resolveTxHash: txHash || null,
+        vaultAddress: checksumVault,
+        qId: numericQId,
+        status: onChainStatus,
+        resolveTxHash: verifiedTxHash,
       });
 
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({
+        ok: true,
+        qId: numericQId,
+        status: onChainStatus,
+        resolveTxHash: verifiedTxHash,
+      });
     }
 
     return res.status(400).json({ ok: false, error: `Unsupported action: ${action}` });
