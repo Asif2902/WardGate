@@ -253,6 +253,36 @@ export function decodeCustomErrorData(hexData) {
         title: "Permission required",
         detail: "Your connected wallet is not authorized to update protocol attestations.",
       };
+    case "PQSignatureRequired":
+      return {
+        code: "PQSignatureRequired",
+        title: "Post-quantum WOTS+ signature required",
+        detail: `Action ${args[0]} loosens limits or moves funds and must be signed locally with your device's WOTS+/Merkle key.`,
+      };
+    case "PQLeafAlreadyUsed":
+      return {
+        code: "PQLeafAlreadyUsed",
+        title: "One-time WOTS+ key already used",
+        detail: `Leaf #${args[1]} was already consumed on-chain. Refresh or rotate your Post-Quantum Root and retry.`,
+      };
+    case "InvalidPQSignature":
+      return {
+        code: "InvalidPQSignature",
+        title: "Post-quantum verification failed",
+        detail: "The on-chain WOTS+/Merkle verifier rejected this proof. Refresh vault state and retry.",
+      };
+    case "PQRootAlreadyUsed":
+      return {
+        code: "PQRootAlreadyUsed",
+        title: "Historical PQ root rejected",
+        detail: "A previously used WOTS+/Merkle root cannot be re-installed. Generate a fresh tree instead.",
+      };
+    case "OwnershipRenunciationDisabled":
+      return {
+        code: "OwnershipRenunciationDisabled",
+        title: "Renouncing ownership is disabled",
+        detail: "Use Post-Quantum ownership transfer instead so vault funds can never be permanently locked.",
+      };
     case "Error": {
       const reason = String(args[0] || "").trim();
       return {
@@ -282,6 +312,13 @@ export function decodeCustomErrorData(hexData) {
 
 export function decodeError(err) {
   if (!err) return { code: "Unknown", title: "Action failed", detail: "An unexpected error occurred. Try again." };
+  if (err.code === "PQ_KEY_MISSING") {
+    return {
+      code: "PQ_KEY_MISSING",
+      title: "Local post-quantum key required",
+      detail: err.message,
+    };
+  }
   if (err.code === "ACTION_REJECTED" || err.code === 4001) {
     return { code: "UserRejected", title: "Signature cancelled", detail: "You cancelled the request in your wallet." };
   }

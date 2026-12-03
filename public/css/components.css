@@ -1685,3 +1685,9 @@ pre,
 @media (prefers-reduced-motion: reduce) {
   .wg-toast { animation: none; }
 }
+
+.wg-pq-progress {
+  inline-size: 100%;
+  block-size: 10px;
+  accent-color: var(--accent);
+}

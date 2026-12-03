@@ -31,6 +31,10 @@ const EVENT_METADATA = {
   Deposited: { severity: "success", label: "Vault deposit", icon: "checkCircle" },
   Withdrawn: { severity: "neutral", label: "Vault withdrawal", icon: "arrowUpRight" },
   ReputationRegistryUpdated: { severity: "info", label: "Registry updated", icon: "info" },
+  PQAuthorizationConsumed: { severity: "success", label: "WOTS+ PQ signature verified", icon: "shieldCheck" },
+  PQRootUpdated: { severity: "info", label: "Post-quantum root updated", icon: "lock" },
+  PQVerifierUpdated: { severity: "info", label: "Post-quantum verifier updated", icon: "lock" },
+  Upgraded: { severity: "warning", label: "Vault implementation upgraded", icon: "sliders" },
 };
 
 function shortAddr(addr) {
@@ -83,7 +87,15 @@ function formatEventSummary(name, args) {
     case "Deposited":
       return `Deposited ${fmtUsd(args.amount)} into vault (total ${fmtUsd(args.newBalance)})`;
     case "Withdrawn":
-      return `Withdrew ${fmtUsd(args.amount)} to owner (total ${fmtUsd(args.newBalance)})`;
+      return `Withdrew ${fmtUsd(args.amount)} to ${shortAddr(args.to || args.owner)} (total ${fmtUsd(args.newBalance)})`;
+    case "PQAuthorizationConsumed":
+      return `Verified on-chain WOTS+/Merkle leaf #${args.leafIndex} (nonce ${args.nonce}) under root ${shortAddr(args.pqRoot)}`;
+    case "PQRootUpdated":
+      return `Activated post-quantum Merkle root ${shortAddr(args.newRoot)}`;
+    case "PQVerifierUpdated":
+      return `Updated post-quantum verifier to ${shortAddr(args.newVerifier)}`;
+    case "Upgraded":
+      return `Upgraded vault ERC-1967 implementation to ${shortAddr(args.implementation)}`;
     default:
       return `${name}`;
   }

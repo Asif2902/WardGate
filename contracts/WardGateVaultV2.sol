@@ -6,31 +6,62 @@ import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC2
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
+import {IERC1822Proxiable} from "@openzeppelin/contracts/interfaces/draft-IERC1822.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IERC8004RegistryV2} from "./interfaces/IERC8004RegistryV2.sol";
+import {IWardGateVaultFactory} from "./interfaces/IWardGateVaultFactory.sol";
+import {IWotsMerkleVerifier} from "./interfaces/IWotsMerkleVerifier.sol";
+import {PQVerificationLib} from "./libraries/PQVerificationLib.sol";
+import {WardGateVaultLib} from "./libraries/WardGatePolicyHelper.sol";
 
 /// @title WardGateVaultV2
-/// @notice Isolated, non-custodial smart vault clone for multi-user AI agent payments in 6-decimal tUSD8.
-/// @dev Deployed per user via EIP-1167 minimal proxy clones (`WardGateVaultFactory`).
-///      Supports Automatic vs. Manual Approval modes, per-tx + rolling Daily/Weekly/Monthly spending limits,
-///      auto-approve ceilings, recipient allowlist/denylist, Sybil-hardened ERC-8004 trust routing,
-///      budget-reserved Quarantine Escrow, EIP-2612 permit deposits, and gasless EIP-712 session signatures.
-contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IERC1271 {
+/// @notice Isolated, non-custodial ERC-1967 smart vault for AI agent payments in 6-decimal tUSD8,
+///         hardened with on-chain Winternitz One-Time Signature (WOTS+) + Merkle post-quantum verification.
+contract WardGateVaultV2 is
+    Initializable,
+    Ownable,
+    ReentrancyGuard,
+    IERC1967,
+    IERC1271,
+    IERC1822Proxiable
+{
     using SafeERC20 for IERC20;
 
     uint64 public constant DAY_WINDOW = 1 days;
     uint64 public constant WEEK_WINDOW = 7 days;
     uint64 public constant MONTH_WINDOW = 30 days;
     uint8 public constant MAX_REPUTATION_SCORE = 100;
-    bytes4 private constant ERC1271_MAGIC_VALUE = 0x1626ba7e;
+
+    bytes32 private constant EIP712_DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+    bytes32 private constant EIP712_NAME_HASH = keccak256("WardGateVaultV2");
+    bytes32 private constant EIP712_VERSION_HASH = keccak256("2");
+    bytes32 private constant ERC1967_IMPLEMENTATION_SLOT =
+        0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
 
     bytes32 public constant AGENT_PAYMENT_TYPEHASH =
         keccak256(
             "AgentPaymentRequest(address sessionKey,address recipient,uint256 amount,bytes32 taskId,uint64 deadline)"
         );
+
+    bytes32 public constant PQ_DOMAIN_TAG = keccak256("WardGateVaultV2.WOTS_MERKLE.v1");
+    bytes32 internal constant ACTION_WITHDRAW = keccak256("WITHDRAW");
+    bytes32 internal constant ACTION_CONFIGURE_SESSION = keccak256("CONFIGURE_SESSION");
+    bytes32 internal constant ACTION_SET_PAYMENT_MODE = keccak256("SET_PAYMENT_MODE");
+    bytes32 internal constant ACTION_SET_RECIPIENT_ALLOWLIST = keccak256("SET_RECIPIENT_ALLOWLIST");
+    bytes32 internal constant ACTION_SET_RECIPIENT_DENYLIST = keccak256("SET_RECIPIENT_DENYLIST");
+    bytes32 internal constant ACTION_APPROVE_INTENT = keccak256("APPROVE_INTENT");
+    bytes32 internal constant ACTION_APPROVE_QUARANTINED = keccak256("APPROVE_QUARANTINED");
+    bytes32 internal constant ACTION_SET_REPUTATION_REGISTRY = keccak256("SET_REPUTATION_REGISTRY");
+    bytes32 internal constant ACTION_SET_PQ_VERIFIER = keccak256("SET_PQ_VERIFIER");
+    bytes32 internal constant ACTION_SET_PQ_ROOT = keccak256("SET_PQ_ROOT");
+    bytes32 internal constant ACTION_UPGRADE = keccak256("UPGRADE_VAULT");
+    bytes32 internal constant ACTION_TRANSFER_OWNERSHIP = keccak256("TRANSFER_OWNERSHIP");
+
+    address private immutable __self = address(this);
 
     enum PaymentMode {
         AUTOMATIC,
@@ -41,6 +72,16 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         LOW_TRUST_SCORE,
         MANUAL_MODE,
         ABOVE_AUTO_CEILING
+    }
+
+    struct InitParams {
+        address token;
+        address reputationRegistry;
+        address pqVerifier;
+        address factory;
+        address initialOwner;
+        PaymentMode initialMode;
+        bytes32 initialPQRoot;
     }
 
     struct SessionConfigInput {
@@ -141,12 +182,21 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         uint256 totalQuarantineCount;
         uint256 sessionKeyCount;
         SessionStatusView session;
+        address pqVerifier;
+        bytes32 pqRoot;
+        uint256 pqNonce;
     }
 
     IERC20 public token;
     IERC8004RegistryV2 public reputationRegistry;
     address public factory;
     PaymentMode public paymentMode;
+
+    IWotsMerkleVerifier public pqVerifier;
+    bytes32 public pqRoot;
+    uint256 public pqNonce;
+    mapping(bytes32 => mapping(uint256 => uint256)) private _usedPQLeaves;
+    mapping(bytes32 => bool) public historicalPQRoots;
 
     mapping(address => SessionPolicy) public sessions;
     address[] private _sessionKeys;
@@ -166,7 +216,7 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
     uint256 public reservedForQuarantine;
 
     event Deposited(address indexed owner, uint256 amount, uint256 newBalance);
-    event Withdrawn(address indexed owner, uint256 amount, uint256 newBalance);
+    event Withdrawn(address indexed to, uint256 amount, uint256 newBalance);
     event PaymentModeUpdated(PaymentMode previousMode, PaymentMode newMode);
     event SessionConfigured(
         address indexed sessionKey,
@@ -208,10 +258,31 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
     event QuarantineApproved(uint256 indexed qId, address indexed recipient, uint256 amount, bytes32 taskId);
     event QuarantineRejected(uint256 indexed qId, address indexed recipient, uint256 amount, bytes32 taskId);
     event ReputationRegistryUpdated(address indexed previousRegistry, address indexed newRegistry);
+    event PQVerifierUpdated(address indexed previousVerifier, address indexed newVerifier);
+    event PQRootUpdated(bytes32 indexed previousRoot, bytes32 indexed newRoot);
+    event PQAuthorizationConsumed(
+        bytes32 indexed pqRoot,
+        bytes32 indexed action,
+        uint32 indexed leafIndex,
+        uint256 nonce,
+        bytes32 digest
+    );
 
     error ZeroAddress();
     error ZeroAmount();
     error InvalidPolicy(string reason);
+    error InvalidPQRoot(bytes32 root);
+    error PQRootAlreadyUsed(bytes32 root);
+    error InvalidPQVerifier(address verifier);
+    error PQSignatureRequired(string action);
+    error PQLeafAlreadyUsed(bytes32 pqRoot, uint32 leafIndex);
+    error InvalidPQSignature(bytes32 action, uint256 nonce, uint32 leafIndex);
+    error UnauthorizedRegistryCaller(address callerRegistry, address actor);
+    error OwnershipRenunciationDisabled();
+    error ERC1967InvalidImplementation(address implementation);
+    error ERC1967NonPayable();
+    error UUPSUnauthorizedCallContext();
+    error UUPSUnsupportedProxiableUUID(bytes32 slot);
     error SessionInactiveOrExpired(address sessionKey, uint64 expiresAt, uint64 currentTimestamp);
     error SignatureExpired(uint64 deadline, uint64 currentTimestamp);
     error InvalidSessionSignature(address expectedSessionKey, address recoveredSigner);
@@ -229,34 +300,45 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
     error QuarantineAlreadyResolved(uint256 qId);
 
     /// @custom:oz-upgrades-unsafe-allow constructor
-    constructor() Ownable(address(0xdEaD)) EIP712("WardGateVaultV2", "2") {
+    constructor() Ownable(address(0xdEaD)) {
         _disableInitializers();
     }
 
-    /// @notice Initialize a freshly cloned user smart vault (optionally configuring an initial agent session in 1 tx).
+    /// @notice Initialize a freshly deployed ERC-1967 user smart vault (and optionally authorize its initial session with PQ).
     function initialize(
-        address token_,
-        address reputationRegistry_,
-        address factory_,
-        address initialOwner_,
-        PaymentMode initialMode_,
-        SessionConfigInput calldata initialSession_
+        InitParams calldata params,
+        SessionConfigInput calldata initialSession_,
+        bytes calldata pqProof_
     ) external initializer {
-        if (token_ == address(0) || reputationRegistry_ == address(0) || initialOwner_ == address(0)) {
+        if (params.token == address(0) || params.reputationRegistry == address(0) || params.initialOwner == address(0)) {
             revert ZeroAddress();
         }
-        token = IERC20(token_);
-        reputationRegistry = IERC8004RegistryV2(reputationRegistry_);
-        factory = factory_;
-        paymentMode = initialMode_;
-        _transferOwnership(initialOwner_);
+        if (params.pqVerifier == address(0) || params.pqVerifier.code.length == 0) {
+            revert InvalidPQVerifier(params.pqVerifier);
+        }
+        if (params.initialPQRoot == bytes32(0)) {
+            revert InvalidPQRoot(params.initialPQRoot);
+        }
+
+        token = IERC20(params.token);
+        reputationRegistry = IERC8004RegistryV2(params.reputationRegistry);
+        pqVerifier = IWotsMerkleVerifier(params.pqVerifier);
+        pqRoot = params.initialPQRoot;
+        historicalPQRoots[params.initialPQRoot] = true;
+        factory = params.factory;
+        paymentMode = params.initialMode;
+        _transferOwnership(params.initialOwner);
+
+        emit PQRootUpdated(bytes32(0), params.initialPQRoot);
 
         if (initialSession_.sessionKey != address(0)) {
+            if (pqProof_.length == 0) revert PQSignatureRequired("CONFIGURE_SESSION");
+            _verifyAndConsumePQ(ACTION_CONFIGURE_SESSION, hashSessionConfig(initialSession_), pqProof_);
             _applySessionConfig(initialSession_);
         }
     }
 
-    /// @notice Deposit tUSD8 liquidity into this user's vault (requires prior ERC-20 allowance).
+    /// @notice Deposit tUSD8 liquidity into this user's vault (adds funds into vault -> normal owner key).
     function deposit(uint256 amount) external onlyOwner nonReentrant {
         if (amount == 0) revert ZeroAmount();
         token.safeTransferFrom(msg.sender, address(this), amount);
@@ -277,32 +359,59 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         emit Deposited(msg.sender, amount, token.balanceOf(address(this)));
     }
 
-    /// @notice Withdraw unreserved tUSD8 liquidity back to the vault owner.
-    function withdraw(uint256 amount) external onlyOwner nonReentrant {
+    /// @notice Withdraw unreserved tUSD8 to `to` (`address(0)` defaults to `msg.sender`) — ALWAYS requires WOTS+/Merkle signature.
+    function withdraw(
+        address to,
+        uint256 amount,
+        bytes calldata pqProof
+    ) external onlyOwner nonReentrant {
+        address target = to == address(0) ? msg.sender : to;
         if (amount == 0) revert ZeroAmount();
+        if (pqProof.length == 0) revert PQSignatureRequired("WITHDRAW");
+        _verifyAndConsumePQ(ACTION_WITHDRAW, keccak256(abi.encode(target, amount)), pqProof);
+
         uint256 available = availableBalance();
         if (available < amount) {
             revert InsufficientVaultBalance(available, amount);
         }
-        token.safeTransfer(msg.sender, amount);
-        emit Withdrawn(msg.sender, amount, token.balanceOf(address(this)));
+        token.safeTransfer(target, amount);
+        emit Withdrawn(target, amount, token.balanceOf(address(this)));
     }
 
-    /// @notice Switch vault between AUTOMATIC mode and strict MANUAL_APPROVAL mode.
-    function setPaymentMode(PaymentMode newMode) external onlyOwner {
+    /// @notice Switch vault payment mode. Tightening to `MANUAL_APPROVAL` needs only the normal owner key (`pqProof = ""`);
+    ///         switching to `AUTOMATIC` loosens limits and requires a valid WOTS+/Merkle proof.
+    function setPaymentMode(PaymentMode newMode, bytes calldata pqProof) external onlyOwner {
+        if (newMode != PaymentMode.MANUAL_APPROVAL || pqProof.length > 0) {
+            if (pqProof.length == 0) revert PQSignatureRequired("SET_PAYMENT_MODE");
+            _verifyAndConsumePQ(ACTION_SET_PAYMENT_MODE, keccak256(abi.encode(uint8(newMode))), pqProof);
+        }
         PaymentMode prev = paymentMode;
         paymentMode = newMode;
         emit PaymentModeUpdated(prev, newMode);
     }
 
-    /// @notice Configure or update a scoped AI agent session key and its spending limits.
-    function configureSession(SessionConfigInput calldata cfg) external onlyOwner {
+    /// @notice Configure or update a session key. Strictly tightening an already-active session needs only the normal
+    ///         owner key (`pqProof = ""`); creating a new session or loosening any limit requires a WOTS+/Merkle proof.
+    function configureSession(SessionConfigInput calldata cfg, bytes calldata pqProof) external onlyOwner {
+        if (!isStrictSessionTightening(cfg) || pqProof.length > 0) {
+            if (pqProof.length == 0) revert PQSignatureRequired("CONFIGURE_SESSION");
+            _verifyAndConsumePQ(ACTION_CONFIGURE_SESSION, hashSessionConfig(cfg), pqProof);
+        }
         _applySessionConfig(cfg);
     }
 
-    /// @notice Add or remove a counterparty on this vault's trusted allowlist.
-    function setRecipientAllowlist(address recipient, bool allowed) external onlyOwner {
+    /// @notice Update counterparty allowlist. Removing (`allowed == false`) needs only the normal owner key (`pqProof = ""`);
+    ///         adding (`allowed == true`) loosens limits and requires a WOTS+/Merkle proof.
+    function setRecipientAllowlist(
+        address recipient,
+        bool allowed,
+        bytes calldata pqProof
+    ) external onlyOwner {
         if (recipient == address(0)) revert ZeroAddress();
+        if (allowed || pqProof.length > 0) {
+            if (pqProof.length == 0) revert PQSignatureRequired("SET_RECIPIENT_ALLOWLIST");
+            _verifyAndConsumePQ(ACTION_SET_RECIPIENT_ALLOWLIST, keccak256(abi.encode(recipient, allowed)), pqProof);
+        }
         if (allowed && denylistedRecipients[recipient]) {
             denylistedRecipients[recipient] = false;
             emit RecipientDenylistUpdated(recipient, false);
@@ -311,9 +420,18 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         emit RecipientAllowlistUpdated(recipient, allowed);
     }
 
-    /// @notice Add or remove a counterparty on this vault's hard denylist.
-    function setRecipientDenylist(address recipient, bool denied) external onlyOwner {
+    /// @notice Update counterparty denylist. Adding (`denied == true`) needs only the normal owner key (`pqProof = ""`);
+    ///         removing (`denied == false`) loosens limits and requires a WOTS+/Merkle proof.
+    function setRecipientDenylist(
+        address recipient,
+        bool denied,
+        bytes calldata pqProof
+    ) external onlyOwner {
         if (recipient == address(0)) revert ZeroAddress();
+        if (!denied || pqProof.length > 0) {
+            if (pqProof.length == 0) revert PQSignatureRequired("SET_RECIPIENT_DENYLIST");
+            _verifyAndConsumePQ(ACTION_SET_RECIPIENT_DENYLIST, keccak256(abi.encode(recipient, denied)), pqProof);
+        }
         if (denied && allowlistedRecipients[recipient]) {
             allowlistedRecipients[recipient] = false;
             emit RecipientAllowlistUpdated(recipient, false);
@@ -322,25 +440,28 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         emit RecipientDenylistUpdated(recipient, denied);
     }
 
-    /// @notice Pre-approve a single-use cryptographic task intent hash: keccak256(abi.encode(taskId, recipient, amount)).
-    function approveIntent(bytes32 intentHash) external onlyOwner {
-        if (intentHash == bytes32(0)) revert InvalidPolicy("Empty intentHash");
+    /// @notice Pre-approve a single-use cryptographic task intent hash — requires WOTS+/Merkle signature.
+    function approveIntent(bytes32 intentHash, bytes calldata pqProof) external onlyOwner {
+        if (intentHash == bytes32(0)) revert InvalidPolicy("Empty intent");
+        if (pqProof.length == 0) revert PQSignatureRequired("APPROVE_INTENT");
+        _verifyAndConsumePQ(ACTION_APPROVE_INTENT, keccak256(abi.encode(intentHash)), pqProof);
         approvedIntents[intentHash] = true;
         emit IntentApproved(intentHash);
     }
 
+    /// @notice Revoke a pre-approved intent hash — requires only the normal owner ECDSA key.
     function revokeIntent(bytes32 intentHash) external onlyOwner {
-        if (intentHash == bytes32(0)) revert InvalidPolicy("Empty intentHash");
+        if (intentHash == bytes32(0)) revert InvalidPolicy("Empty intent");
         delete approvedIntents[intentHash];
         emit IntentRevoked(intentHash);
     }
 
-    /// @notice Direct agent payment entrypoint when `msg.sender` is the scoped session key.
+    /// @notice Direct agent payment entrypoint when `msg.sender` is a PQ-authorized scoped session key.
     function executeAgentPayment(address recipient, uint256 amount, bytes32 taskId) external nonReentrant {
         _processAgentPayment(msg.sender, recipient, amount, taskId);
     }
 
-    /// @notice Gasless relayed agent payment entrypoint verified via EIP-712 signature from the scoped session key.
+    /// @notice Gasless relayed agent payment entrypoint verified via EIP-712 signature from a PQ-authorized session key.
     function executeRelayedAgentPayment(
         AgentPaymentRequest calldata req,
         bytes calldata signature
@@ -350,17 +471,18 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
             revert SignatureExpired(req.deadline, uint64(block.timestamp));
         }
 
-        bytes32 structHash = keccak256(
-            abi.encode(
-                AGENT_PAYMENT_TYPEHASH,
-                req.sessionKey,
-                req.recipient,
-                req.amount,
-                req.taskId,
-                req.deadline
+        bytes32 digest = _hashTypedDataV4(
+            keccak256(
+                abi.encode(
+                    AGENT_PAYMENT_TYPEHASH,
+                    req.sessionKey,
+                    req.recipient,
+                    req.amount,
+                    req.taskId,
+                    req.deadline
+                )
             )
         );
-        bytes32 digest = _hashTypedDataV4(structHash);
         address recovered = ECDSA.recover(digest, signature);
         if (recovered != req.sessionKey) {
             revert InvalidSessionSignature(req.sessionKey, recovered);
@@ -369,19 +491,27 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         _processAgentPayment(req.sessionKey, req.recipient, req.amount, req.taskId);
     }
 
-    /// @notice Owner approves a pending payment (from Manual Mode, Low Trust, or Above Auto-Ceiling), settling tUSD8.
-    function approveQuarantined(uint256 qId) external onlyOwner nonReentrant {
+    /// @notice Release a held/quarantined payment, settling tUSD8 — requires WOTS+/Merkle signature
+    ///         binding `(qId, recipient, amount, taskId)`.
+    function approveQuarantined(uint256 qId, bytes calldata pqProof) external onlyOwner nonReentrant {
         if (qId >= quarantineQueue.length) revert QuarantineItemNotFound(qId);
 
         PendingPayment storage item = quarantineQueue[qId];
         if (item.resolved) revert QuarantineAlreadyResolved(qId);
+        if (pqProof.length == 0) revert PQSignatureRequired("APPROVE_QUARANTINED");
 
         QuarantineMeta storage meta = quarantineMeta[qId];
+        _verifyAndConsumePQ(
+            ACTION_APPROVE_QUARANTINED,
+            keccak256(abi.encode(qId, item.recipient, item.amount, meta.taskId)),
+            pqProof
+        );
+
         item.resolved = true;
         meta.resolvedAt = uint64(block.timestamp);
         meta.approved = true;
         reservedForQuarantine -= item.amount;
-        _removePendingId(qId);
+        WardGateVaultLib.removePendingId(_pendingQuarantineIds, _pendingIndexPlusOne, qId);
 
         token.safeTransfer(item.recipient, item.amount);
 
@@ -389,17 +519,10 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         try reputationRegistry.recordVerifiedSettlement(owner(), item.recipient, item.amount, meta.taskId) {} catch {}
 
         emit QuarantineApproved(qId, item.recipient, item.amount, meta.taskId);
-        emit PaymentExecuted(
-            item.sessionKey,
-            item.recipient,
-            item.amount,
-            meta.taskId,
-            item.intentHash,
-            currentScore
-        );
+        emit PaymentExecuted(item.sessionKey, item.recipient, item.amount, meta.taskId, item.intentHash, currentScore);
     }
 
-    /// @notice Owner rejects a pending payment, unlocking reserved tUSD8 and refunding active window budgets.
+    /// @notice Reject a held payment, keeping tUSD8 inside the vault — requires only the normal owner ECDSA key.
     function rejectQuarantined(uint256 qId) external onlyOwner nonReentrant {
         if (qId >= quarantineQueue.length) revert QuarantineItemNotFound(qId);
 
@@ -408,22 +531,16 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
 
         QuarantineMeta storage meta = quarantineMeta[qId];
         item.resolved = true;
-        meta.resolvedAt = uint64(block.timestamp);
-        meta.approved = false;
         reservedForQuarantine -= item.amount;
-        _removePendingId(qId);
-
-        // Refund reserved window spend if still within the same window in which the item was queued
-        SessionPolicy storage policy = sessions[item.sessionKey];
-        if (policy.dayResetAt == meta.dayWindowAtCreation && policy.spentDay >= item.amount) {
-            policy.spentDay -= item.amount;
-        }
-        if (policy.weekResetAt == meta.weekWindowAtCreation && policy.spentWeek >= item.amount) {
-            policy.spentWeek -= item.amount;
-        }
-        if (policy.monthResetAt == meta.monthWindowAtCreation && policy.spentMonth >= item.amount) {
-            policy.spentMonth -= item.amount;
-        }
+        WardGateVaultLib.refundRejectedQuarantine(
+            sessions,
+            _pendingQuarantineIds,
+            _pendingIndexPlusOne,
+            qId,
+            item.sessionKey,
+            item.amount,
+            meta
+        );
 
         if (meta.reason == QuarantineReason.LOW_TRUST_SCORE) {
             try
@@ -434,40 +551,177 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         emit QuarantineRejected(qId, item.recipient, item.amount, meta.taskId);
     }
 
-    /// @notice Emergency 1-tx kill-switch disabling a single session key.
+    /// @notice Emergency 1-tx kill-switch disabling a single session key — requires only the normal owner key.
     function emergencyRevoke(address sessionKey) external onlyOwner {
         if (sessionKey == address(0)) revert ZeroAddress();
         sessions[sessionKey].active = false;
         emit SessionRevoked(sessionKey, uint64(block.timestamp));
     }
 
-    /// @notice Emergency 1-tx global kill-switch disabling ALL session keys on this vault.
+    /// @notice Emergency 1-tx global kill-switch disabling ALL session keys — requires only the normal owner key.
     function emergencyRevokeAll() external onlyOwner {
-        uint256 len = _sessionKeys.length;
-        uint64 nowTs = uint64(block.timestamp);
-        for (uint256 i = 0; i < len; i++) {
-            address key = _sessionKeys[i];
-            if (sessions[key].active) {
-                sessions[key].active = false;
-                emit SessionRevoked(key, nowTs);
-            }
-        }
+        WardGateVaultLib.revokeAllSessions(sessions, _sessionKeys);
     }
 
-    function setReputationRegistry(address newRegistry) external onlyOwner {
+    /// @notice Verify and consume a one-time WOTS+/Merkle leaf on behalf of `owner()` when invoked by `reputationRegistry`
+    ///         (authorizes trust-score-increasing `submitVerifiedFeedback` inside this vault's isolated leaf bitmap).
+    function consumePQFromRegistry(
+        address actor,
+        bytes32 action,
+        bytes32 paramsHash,
+        bytes calldata pqProof
+    ) external {
+        if (msg.sender != address(reputationRegistry) || actor != owner()) {
+            revert UnauthorizedRegistryCaller(msg.sender, actor);
+        }
+        if (pqProof.length == 0) revert PQSignatureRequired("SUBMIT_VERIFIED_FEEDBACK");
+        _verifyAndConsumePQ(action, paramsHash, pqProof);
+    }
+
+    /// @notice Replace the ERC-8004 trust-score registry queried by this vault — requires WOTS+/Merkle signature.
+    function setReputationRegistry(address newRegistry, bytes calldata pqProof) external onlyOwner {
         if (newRegistry == address(0)) revert ZeroAddress();
+        if (pqProof.length == 0) revert PQSignatureRequired("SET_REPUTATION_REGISTRY");
+        _verifyAndConsumePQ(ACTION_SET_REPUTATION_REGISTRY, keccak256(abi.encode(newRegistry)), pqProof);
         address prev = address(reputationRegistry);
         reputationRegistry = IERC8004RegistryV2(newRegistry);
         emit ReputationRegistryUpdated(prev, newRegistry);
     }
 
-    /// @notice ERC-1271 smart wallet signature verification (accepts owner signatures).
-    function isValidSignature(bytes32 hash, bytes memory signature) external view override returns (bytes4) {
-        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecover(hash, signature);
-        if (err == ECDSA.RecoverError.NoError && recovered == owner()) {
-            return ERC1271_MAGIC_VALUE;
+    /// @notice Replace the on-chain WOTS+/Merkle verifier contract (verified by the CURRENT verifier & PQ root).
+    function setPQVerifier(address newVerifier, bytes calldata pqProof) external onlyOwner {
+        if (newVerifier == address(0) || newVerifier.code.length == 0) {
+            revert InvalidPQVerifier(newVerifier);
         }
+        if (pqProof.length == 0) revert PQSignatureRequired("SET_PQ_VERIFIER");
+        _verifyAndConsumePQ(ACTION_SET_PQ_VERIFIER, keccak256(abi.encode(newVerifier)), pqProof);
+        address prev = address(pqVerifier);
+        pqVerifier = IWotsMerkleVerifier(newVerifier);
+        emit PQVerifierUpdated(prev, newVerifier);
+    }
+
+    /// @notice Rotate to a fresh WOTS+/Merkle root (verified under the CURRENT PQ root; historical roots rejected).
+    function setPQRoot(bytes32 newPQRoot, bytes calldata pqProof) external onlyOwner {
+        if (newPQRoot == bytes32(0)) revert InvalidPQRoot(newPQRoot);
+        if (historicalPQRoots[newPQRoot]) revert PQRootAlreadyUsed(newPQRoot);
+        if (pqProof.length == 0) revert PQSignatureRequired("SET_PQ_ROOT");
+        _verifyAndConsumePQ(ACTION_SET_PQ_ROOT, keccak256(abi.encode(newPQRoot)), pqProof);
+        bytes32 prev = pqRoot;
+        pqRoot = newPQRoot;
+        historicalPQRoots[newPQRoot] = true;
+        emit PQRootUpdated(prev, newPQRoot);
+    }
+
+    /// @notice Upgrade this vault's ERC-1967 implementation (UUPS) — requires WOTS+/Merkle signature
+    ///         binding `(newImplementation, keccak256(data))`.
+    function upgradeToAndCall(
+        address newImplementation,
+        bytes calldata data,
+        bytes calldata pqProof
+    ) external payable onlyOwner nonReentrant {
+        if (address(this) == __self) {
+            revert UUPSUnauthorizedCallContext();
+        }
+        if (newImplementation == address(0) || newImplementation.code.length == 0) {
+            revert ERC1967InvalidImplementation(newImplementation);
+        }
+        if (pqProof.length == 0) revert PQSignatureRequired("UPGRADE_VAULT");
+        _verifyAndConsumePQ(
+            ACTION_UPGRADE,
+            keccak256(abi.encode(newImplementation, keccak256(data))),
+            pqProof
+        );
+
+        try IERC1822Proxiable(newImplementation).proxiableUUID() returns (bytes32 slot) {
+            if (slot != ERC1967_IMPLEMENTATION_SLOT) {
+                revert UUPSUnsupportedProxiableUUID(slot);
+            }
+        } catch {
+            revert ERC1967InvalidImplementation(newImplementation);
+        }
+
+        bytes32 implSlot = ERC1967_IMPLEMENTATION_SLOT;
+        assembly ("memory-safe") {
+            sstore(implSlot, newImplementation)
+        }
+        emit Upgraded(newImplementation);
+
+        if (data.length > 0) {
+            (bool ok, bytes memory ret) = newImplementation.delegatecall(data);
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(ret, 0x20), mload(ret))
+                }
+            }
+        } else if (msg.value > 0) {
+            revert ERC1967NonPayable();
+        }
+    }
+
+    /// @inheritdoc IERC1822Proxiable
+    function proxiableUUID() external view override returns (bytes32) {
+        if (address(this) != __self) {
+            revert UUPSUnauthorizedCallContext();
+        }
+        return ERC1967_IMPLEMENTATION_SLOT;
+    }
+
+    /// @notice Transfer vault ownership with mandatory WOTS+/Merkle verification (syncs factory owner index).
+    function transferOwnershipWithPQ(address newOwner, bytes calldata pqProof) external onlyOwner {
+        if (newOwner == address(0)) revert ZeroAddress();
+        if (pqProof.length == 0) revert PQSignatureRequired("TRANSFER_OWNERSHIP");
+        _verifyAndConsumePQ(ACTION_TRANSFER_OWNERSHIP, keccak256(abi.encode(newOwner)), pqProof);
+        address previousOwner = owner();
+        _transferOwnership(newOwner);
+        if (factory != address(0)) {
+            try IWardGateVaultFactory(factory).syncVaultOwner(address(this), previousOwner, newOwner) {} catch {}
+        }
+    }
+
+    function transferOwnership(address) public view override onlyOwner {
+        revert PQSignatureRequired("TRANSFER_OWNERSHIP");
+    }
+
+    function renounceOwnership() public view override onlyOwner {
+        revert OwnershipRenunciationDisabled();
+    }
+
+    /// @notice Quantum-safe ERC-1271 check: rejects ECDSA-only signatures on behalf of the vault.
+    function isValidSignature(bytes32, bytes memory) external pure override returns (bytes4) {
         return 0xffffffff;
+    }
+
+    function computePQDigest(
+        bytes32 action,
+        bytes32 paramsHash,
+        uint256 nonce
+    ) public view returns (bytes32) {
+        return keccak256(abi.encode(PQ_DOMAIN_TAG, block.chainid, address(this), action, paramsHash, nonce));
+    }
+
+    function hashSessionConfig(SessionConfigInput calldata cfg) public pure returns (bytes32) {
+        return keccak256(abi.encode(cfg));
+    }
+
+    function isStrictSessionTightening(SessionConfigInput calldata cfg) public view returns (bool) {
+        return WardGateVaultLib.isStrictTightening(sessions, cfg);
+    }
+
+    function isPQLeafUsed(bytes32 root, uint32 leafIndex) public view returns (bool) {
+        uint256 wordIdx = uint256(leafIndex) >> 8;
+        uint256 bitMask = uint256(1) << (uint256(leafIndex) & 255);
+        return (_usedPQLeaves[root][wordIdx] & bitMask) != 0;
+    }
+
+    function getPQStatus() external view returns (address verifier, bytes32 root, uint256 nonce) {
+        return (address(pqVerifier), pqRoot, pqNonce);
+    }
+
+    function getImplementation() external view returns (address impl) {
+        bytes32 implSlot = ERC1967_IMPLEMENTATION_SLOT;
+        assembly ("memory-safe") {
+            impl := sload(implSlot)
+        }
     }
 
     function computeIntentHash(
@@ -478,8 +732,21 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         return keccak256(abi.encode(taskId, recipient, amount));
     }
 
-    function domainSeparator() external view returns (bytes32) {
-        return _domainSeparatorV4();
+    function domainSeparator() public view returns (bytes32) {
+        return
+            keccak256(
+                abi.encode(
+                    EIP712_DOMAIN_TYPEHASH,
+                    EIP712_NAME_HASH,
+                    EIP712_VERSION_HASH,
+                    block.chainid,
+                    address(this)
+                )
+            );
+    }
+
+    function _hashTypedDataV4(bytes32 structHash) internal view returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
     }
 
     function vaultBalance() public view returns (uint256) {
@@ -507,17 +774,7 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         uint256 offset,
         uint256 limit
     ) external view returns (uint256[] memory ids) {
-        uint256 total = _pendingQuarantineIds.length;
-        if (offset >= total || limit == 0) {
-            return new uint256[](0);
-        }
-        uint256 end = offset + limit;
-        if (end > total) end = total;
-        uint256 count = end - offset;
-        ids = new uint256[](count);
-        for (uint256 i = 0; i < count; i++) {
-            ids[i] = _pendingQuarantineIds[offset + i];
-        }
+        return WardGateVaultLib.paginateIds(_pendingQuarantineIds, offset, limit);
     }
 
     function getQuarantineItem(
@@ -532,62 +789,9 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
     }
 
     function getSessionStatus(address sessionKey) public view returns (SessionStatusView memory viewData) {
-        SessionPolicy memory p = sessions[sessionKey];
-        uint64 nowTs = uint64(block.timestamp);
-        viewData.activeNow = p.active && nowTs < p.expiresAt;
-        viewData.allowlistOnly = p.allowlistOnly;
-        viewData.requirePreApprovedIntent = p.requirePreApprovedIntent;
-        viewData.minReputationScore = p.minReputationScore;
-        viewData.expiresAt = p.expiresAt;
-        viewData.cooldownSeconds = p.cooldownSeconds;
-        viewData.maxPerTx = p.maxPerTx;
-        viewData.autoApproveMaxTx = p.autoApproveMaxTx;
-        viewData.dailyCap = p.dailyCap;
-        viewData.weeklyCap = p.weeklyCap;
-        viewData.monthlyCap = p.monthlyCap;
-
-        if (p.dayResetAt == 0 || nowTs >= p.dayResetAt) {
-            viewData.effectiveSpentDay = 0;
-            viewData.dayResetAt = nowTs + DAY_WINDOW;
-        } else {
-            viewData.effectiveSpentDay = p.spentDay;
-            viewData.dayResetAt = p.dayResetAt;
-        }
-        viewData.remainingDay = p.dailyCap == 0
-            ? type(uint256).max
-            : (p.dailyCap > viewData.effectiveSpentDay ? p.dailyCap - viewData.effectiveSpentDay : 0);
-
-        if (p.weekResetAt == 0 || nowTs >= p.weekResetAt) {
-            viewData.effectiveSpentWeek = 0;
-            viewData.weekResetAt = nowTs + WEEK_WINDOW;
-        } else {
-            viewData.effectiveSpentWeek = p.spentWeek;
-            viewData.weekResetAt = p.weekResetAt;
-        }
-        viewData.remainingWeek = p.weeklyCap == 0
-            ? type(uint256).max
-            : (p.weeklyCap > viewData.effectiveSpentWeek ? p.weeklyCap - viewData.effectiveSpentWeek : 0);
-
-        if (p.monthResetAt == 0 || nowTs >= p.monthResetAt) {
-            viewData.effectiveSpentMonth = 0;
-            viewData.monthResetAt = nowTs + MONTH_WINDOW;
-        } else {
-            viewData.effectiveSpentMonth = p.spentMonth;
-            viewData.monthResetAt = p.monthResetAt;
-        }
-        viewData.remainingMonth = p.monthlyCap == 0
-            ? type(uint256).max
-            : (p.monthlyCap > viewData.effectiveSpentMonth ? p.monthlyCap - viewData.effectiveSpentMonth : 0);
-
-        if (p.lastTxTimestamp != 0) {
-            uint64 nextAllowed = p.lastTxTimestamp + p.cooldownSeconds;
-            if (nowTs < nextAllowed) {
-                viewData.cooldownRemaining = nextAllowed - nowTs;
-            }
-        }
+        return WardGateVaultLib.buildSessionStatus(sessions, sessionKey);
     }
 
-    /// @notice Single-call telemetry snapshot batching vault balances, mode, quarantine count, and session status.
     function getVaultSnapshot(address sessionKey) external view returns (VaultSnapshot memory snap) {
         snap.vaultOwner = owner();
         snap.paymentMode = paymentMode;
@@ -600,78 +804,36 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         if (sessionKey != address(0)) {
             snap.session = getSessionStatus(sessionKey);
         }
+        snap.pqVerifier = address(pqVerifier);
+        snap.pqRoot = pqRoot;
+        snap.pqNonce = pqNonce;
+    }
+
+    function _effectiveCap(uint256 cap) internal pure returns (uint256) {
+        return cap == 0 ? type(uint256).max : cap;
+    }
+
+    function _verifyAndConsumePQ(
+        bytes32 action,
+        bytes32 paramsHash,
+        bytes calldata pqProof
+    ) internal {
+        uint256 usedNonce = pqNonce++;
+        WardGateVaultLib.verifyAndConsumePQ(
+            _usedPQLeaves,
+            address(pqVerifier),
+            pqRoot,
+            usedNonce,
+            PQ_DOMAIN_TAG,
+            address(this),
+            action,
+            paramsHash,
+            pqProof
+        );
     }
 
     function _applySessionConfig(SessionConfigInput calldata cfg) internal {
-        if (cfg.sessionKey == address(0)) revert ZeroAddress();
-        if (cfg.expiresAt <= block.timestamp) revert InvalidPolicy("Expiry must be in the future");
-        if (cfg.minReputationScore > MAX_REPUTATION_SCORE) {
-            revert InvalidPolicy("minReputationScore must be <= 100");
-        }
-        if (cfg.maxPerTx == 0) revert InvalidPolicy("maxPerTx must be > 0");
-
-        uint256 effectiveAutoMax = cfg.autoApproveMaxTx == 0 ? cfg.maxPerTx : cfg.autoApproveMaxTx;
-        if (effectiveAutoMax > cfg.maxPerTx) {
-            revert InvalidPolicy("autoApproveMaxTx must be <= maxPerTx");
-        }
-        if (cfg.dailyCap > 0 && cfg.dailyCap < cfg.maxPerTx) {
-            revert InvalidPolicy("dailyCap must be >= maxPerTx");
-        }
-        uint256 minForWeek = cfg.dailyCap > 0 ? cfg.dailyCap : cfg.maxPerTx;
-        if (cfg.weeklyCap > 0 && cfg.weeklyCap < minForWeek) {
-            revert InvalidPolicy("weeklyCap must be >= dailyCap/maxPerTx");
-        }
-        uint256 minForMonth = cfg.weeklyCap > 0 ? cfg.weeklyCap : minForWeek;
-        if (cfg.monthlyCap > 0 && cfg.monthlyCap < minForMonth) {
-            revert InvalidPolicy("monthlyCap must be >= weeklyCap/dailyCap/maxPerTx");
-        }
-
-        SessionPolicy storage policy = sessions[cfg.sessionKey];
-        uint64 nowTs = uint64(block.timestamp);
-
-        if (policy.dayResetAt == 0 || nowTs >= policy.dayResetAt) {
-            policy.spentDay = 0;
-            policy.dayResetAt = nowTs + DAY_WINDOW;
-        }
-        if (policy.weekResetAt == 0 || nowTs >= policy.weekResetAt) {
-            policy.spentWeek = 0;
-            policy.weekResetAt = nowTs + WEEK_WINDOW;
-        }
-        if (policy.monthResetAt == 0 || nowTs >= policy.monthResetAt) {
-            policy.spentMonth = 0;
-            policy.monthResetAt = nowTs + MONTH_WINDOW;
-        }
-
-        policy.active = true;
-        policy.allowlistOnly = cfg.allowlistOnly;
-        policy.requirePreApprovedIntent = cfg.requirePreApprovedIntent;
-        policy.minReputationScore = cfg.minReputationScore;
-        policy.expiresAt = cfg.expiresAt;
-        policy.cooldownSeconds = cfg.cooldownSeconds;
-        policy.maxPerTx = cfg.maxPerTx;
-        policy.autoApproveMaxTx = effectiveAutoMax;
-        policy.dailyCap = cfg.dailyCap;
-        policy.weeklyCap = cfg.weeklyCap;
-        policy.monthlyCap = cfg.monthlyCap;
-
-        if (!_knownSessionKey[cfg.sessionKey]) {
-            _knownSessionKey[cfg.sessionKey] = true;
-            _sessionKeys.push(cfg.sessionKey);
-        }
-
-        emit SessionConfigured(
-            cfg.sessionKey,
-            cfg.expiresAt,
-            cfg.cooldownSeconds,
-            cfg.minReputationScore,
-            cfg.maxPerTx,
-            effectiveAutoMax,
-            cfg.dailyCap,
-            cfg.weeklyCap,
-            cfg.monthlyCap,
-            cfg.allowlistOnly,
-            cfg.requirePreApprovedIntent
-        );
+        WardGateVaultLib.applySessionConfig(sessions, _knownSessionKey, _sessionKeys, cfg);
     }
 
     function _processAgentPayment(
@@ -682,17 +844,15 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
     ) internal {
         if (recipient == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
-        if (taskId == bytes32(0)) revert InvalidPolicy("Empty taskId");
+        if (taskId == bytes32(0)) revert InvalidPolicy("TaskId");
 
         SessionPolicy storage policy = sessions[sessionKey];
         uint64 nowTs = uint64(block.timestamp);
 
-        // 1. Active & non-expired session
         if (!policy.active || nowTs >= policy.expiresAt) {
             revert SessionInactiveOrExpired(sessionKey, policy.expiresAt, nowTs);
         }
 
-        // 2. Counterparty denylist & allowlist-only check
         if (denylistedRecipients[recipient]) {
             revert RecipientDenylisted(recipient);
         }
@@ -701,7 +861,6 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
             revert RecipientNotAllowlisted(recipient);
         }
 
-        // 3. Task replay & optional pre-approved intent check
         if (usedTaskIds[taskId]) {
             revert TaskAlreadyProcessed(taskId);
         }
@@ -716,7 +875,6 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         }
         usedTaskIds[taskId] = true;
 
-        // 4. Velocity cooldown check
         if (policy.lastTxTimestamp != 0 && policy.cooldownSeconds > 0) {
             uint64 nextAllowed = policy.lastTxTimestamp + policy.cooldownSeconds;
             if (nowTs < nextAllowed) {
@@ -724,21 +882,17 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
             }
         }
 
-        // 5. Per-transaction ceiling
         if (amount > policy.maxPerTx) {
             revert ExceedsPerTxCap(amount, policy.maxPerTx);
         }
 
-        // 6. Rolling Daily (24h), Weekly (7d), and Monthly (30d) caps
-        _rollAndCheckWindows(policy, amount, nowTs);
+        WardGateVaultLib.rollAndCheckWindows(policy, amount, nowTs);
 
-        // 7. Unreserved vault balance check
         uint256 available = availableBalance();
         if (available < amount) {
             revert InsufficientVaultBalance(available, amount);
         }
 
-        // Reserve budget & update cooldown timestamp immediately (prevents Quarantine Liquidity Exhaustion)
         policy.spentDay += amount;
         policy.spentWeek += amount;
         policy.spentMonth += amount;
@@ -746,7 +900,6 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
 
         uint8 score = reputationRegistry.getReputationScore(recipient);
 
-        // 8. Payment Mode & Trust Decision
         if (paymentMode == PaymentMode.MANUAL_APPROVAL) {
             _enqueueQuarantine(sessionKey, recipient, amount, taskId, intentHash, score, QuarantineReason.MANUAL_MODE);
             return;
@@ -778,46 +931,10 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
             return;
         }
 
-        // 9. Autonomous immediate settlement
         token.safeTransfer(recipient, amount);
         try reputationRegistry.recordVerifiedSettlement(owner(), recipient, amount, taskId) {} catch {}
 
         emit PaymentExecuted(sessionKey, recipient, amount, taskId, intentHash, score);
-    }
-
-    function _rollAndCheckWindows(SessionPolicy storage policy, uint256 amount, uint64 nowTs) internal {
-        if (nowTs >= policy.dayResetAt) {
-            policy.spentDay = 0;
-            policy.dayResetAt = nowTs + DAY_WINDOW;
-        }
-        if (policy.dailyCap > 0) {
-            uint256 remDay = policy.dailyCap > policy.spentDay ? policy.dailyCap - policy.spentDay : 0;
-            if (amount > remDay) {
-                revert ExceedsDailyCap(amount, remDay, policy.dailyCap);
-            }
-        }
-
-        if (nowTs >= policy.weekResetAt) {
-            policy.spentWeek = 0;
-            policy.weekResetAt = nowTs + WEEK_WINDOW;
-        }
-        if (policy.weeklyCap > 0) {
-            uint256 remWeek = policy.weeklyCap > policy.spentWeek ? policy.weeklyCap - policy.spentWeek : 0;
-            if (amount > remWeek) {
-                revert ExceedsWeeklyCap(amount, remWeek, policy.weeklyCap);
-            }
-        }
-
-        if (nowTs >= policy.monthResetAt) {
-            policy.spentMonth = 0;
-            policy.monthResetAt = nowTs + MONTH_WINDOW;
-        }
-        if (policy.monthlyCap > 0) {
-            uint256 remMonth = policy.monthlyCap > policy.spentMonth ? policy.monthlyCap - policy.spentMonth : 0;
-            if (amount > remMonth) {
-                revert ExceedsMonthlyCap(amount, remMonth, policy.monthlyCap);
-            }
-        }
     }
 
     function _enqueueQuarantine(
@@ -829,61 +946,20 @@ contract WardGateVaultV2 is Initializable, Ownable, ReentrancyGuard, EIP712, IER
         uint8 score,
         QuarantineReason reason
     ) internal {
-        SessionPolicy storage policy = sessions[sessionKey];
-        uint8 minReq = policy.minReputationScore;
-        uint256 qId = quarantineQueue.length;
         reservedForQuarantine += amount;
-
-        quarantineQueue.push(
-            PendingPayment({
-                sessionKey: sessionKey,
-                recipient: recipient,
-                amount: amount,
-                intentHash: intentHash,
-                resolved: false
-            })
-        );
-
-        quarantineMeta[qId] = QuarantineMeta({
-            taskId: taskId,
-            recipientScore: score,
-            minRequiredScore: minReq,
-            reason: reason,
-            createdAt: uint64(block.timestamp),
-            resolvedAt: 0,
-            dayWindowAtCreation: policy.dayResetAt,
-            weekWindowAtCreation: policy.weekResetAt,
-            monthWindowAtCreation: policy.monthResetAt,
-            approved: false
-        });
-
-        _pendingQuarantineIds.push(qId);
-        _pendingIndexPlusOne[qId] = _pendingQuarantineIds.length;
-
-        emit PaymentQuarantined(
-            qId,
+        WardGateVaultLib.enqueueQuarantine(
+            sessions,
+            quarantineQueue,
+            quarantineMeta,
+            _pendingQuarantineIds,
+            _pendingIndexPlusOne,
             sessionKey,
             recipient,
             amount,
             taskId,
             intentHash,
             score,
-            minReq,
             reason
         );
-    }
-
-    function _removePendingId(uint256 qId) internal {
-        uint256 idxPlusOne = _pendingIndexPlusOne[qId];
-        if (idxPlusOne == 0) return;
-        uint256 idx = idxPlusOne - 1;
-        uint256 lastIdx = _pendingQuarantineIds.length - 1;
-        if (idx != lastIdx) {
-            uint256 movedQId = _pendingQuarantineIds[lastIdx];
-            _pendingQuarantineIds[idx] = movedQId;
-            _pendingIndexPlusOne[movedQId] = idx + 1;
-        }
-        _pendingQuarantineIds.pop();
-        delete _pendingIndexPlusOne[qId];
     }
 }

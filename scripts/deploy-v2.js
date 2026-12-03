@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
+import { StatefulWotsMerkleSigner } from "../shared/wots-merkle.js";
 import { exportAllSharedAbis, MULTICALL3_ABI } from "./export-abis.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,56 +62,83 @@ async function main() {
     throw new Error(`Deployer ${deployer.address} has 0 tQDAY. Fund via https://faucet.qday.info/en`);
   }
 
-  console.log("=== WardGate v2 Multi-User Deployment — QDay Aevum Testnet (44005) ===");
+  console.log("=== WardGate v2 + WOTS+/Merkle Post-Quantum Deployment — QDay Aevum (44005, EVM Shanghai) ===");
   console.log(`Deployer Address : ${deployer.address}`);
   console.log(`Deployer tQDAY   : ${ethers.formatEther(gasBalance)} tQDAY`);
   console.log(`Deployer ${symbol}   : ${ethers.formatUnits(tusd8Balance, 6)} ${symbol}`);
-  console.log(`Live tUSD8       : ${TUSD8_ADDRESS}`);
-  console.log(`Live Multicall3  : ${MULTICALL3_ADDRESS}`);
 
-  // 1. Deploy Sybil-Hardened ERC8004RegistryV2
-  console.log("\n[1/5] Deploying ERC8004RegistryV2...");
-  const RegistryV2Factory = await ethers.getContractFactory("ERC8004RegistryV2", deployer);
-  const registryV2 = await RegistryV2Factory.deploy(deployer.address);
+  // Generate isolated local WOTS+/Merkle trees for protocol admin (Registry & Factory)
+  const adminRegistrySigner = new StatefulWotsMerkleSigner({ height: 6 });
+  const adminFactorySigner = new StatefulWotsMerkleSigner({ height: 6 });
+
+  // 1. Deploy WotsMerkleVerifier
+  console.log("\n[1/6] Deploying WotsMerkleVerifier...");
+  const pqVerifier = await ethers.deployContract("WotsMerkleVerifier", [], deployer);
+  const pqVerReceipt = await pqVerifier.deploymentTransaction().wait();
+  const pqVerifierAddress = await pqVerifier.getAddress();
+  console.log(`WotsMerkleVerifier: ${pqVerifierAddress} (block #${pqVerReceipt.blockNumber})`);
+
+  // 2. Deploy WardGateVaultLib
+  console.log("\n[2/6] Deploying WardGateVaultLib...");
+  const vaultLib = await ethers.deployContract("WardGateVaultLib", [], deployer);
+  await vaultLib.deploymentTransaction().wait();
+  const vaultLibAddress = await vaultLib.getAddress();
+  console.log(`WardGateVaultLib  : ${vaultLibAddress}`);
+
+  // 3. Deploy Sybil-Hardened ERC8004RegistryV2 (with PQ protection)
+  console.log("\n[3/6] Deploying ERC8004RegistryV2...");
+  const registryV2 = await ethers.deployContract(
+    "ERC8004RegistryV2",
+    [deployer.address, pqVerifierAddress, adminRegistrySigner.pqRoot],
+    deployer
+  );
   const regTx = registryV2.deploymentTransaction();
   const regReceipt = await regTx.wait();
   const registryV2Address = await registryV2.getAddress();
-  console.log(`ERC8004RegistryV2: ${registryV2Address}`);
-  console.log(`Deploy Tx        : ${EXPLORER_URL}/tx/${regTx.hash} (block #${regReceipt.blockNumber})`);
+  console.log(`ERC8004RegistryV2 : ${registryV2Address} (block #${regReceipt.blockNumber})`);
 
-  // 2. Deploy WardGateVaultV2 Singleton Implementation (initializers locked)
-  console.log("\n[2/5] Deploying WardGateVaultV2 singleton implementation...");
-  const VaultV2ImplFactory = await ethers.getContractFactory("WardGateVaultV2", deployer);
-  const vaultImpl = await VaultV2ImplFactory.deploy();
+  // 4. Deploy WardGateVaultV2 Singleton Implementation
+  console.log("\n[4/6] Deploying WardGateVaultV2 singleton implementation...");
+  const vaultImpl = await ethers.deployContract("WardGateVaultV2", [], {
+    signer: deployer,
+    libraries: { WardGateVaultLib: vaultLibAddress },
+  });
   const implTx = vaultImpl.deploymentTransaction();
   const implReceipt = await implTx.wait();
   const vaultImplAddress = await vaultImpl.getAddress();
-  console.log(`WardGateVaultV2  : ${vaultImplAddress}`);
-  console.log(`Deploy Tx        : ${EXPLORER_URL}/tx/${implTx.hash} (block #${implReceipt.blockNumber})`);
+  console.log(`WardGateVaultV2   : ${vaultImplAddress} (block #${implReceipt.blockNumber})`);
 
-  // 3. Deploy WardGateVaultFactory (EIP-1167 deterministic per-user clones)
-  console.log("\n[3/5] Deploying WardGateVaultFactory...");
-  const FactoryContract = await ethers.getContractFactory("WardGateVaultFactory", deployer);
-  const vaultFactory = await FactoryContract.deploy(
-    vaultImplAddress,
-    TUSD8_ADDRESS,
-    registryV2Address,
-    deployer.address
+  // 5. Deploy WardGateVaultFactory
+  console.log("\n[5/6] Deploying WardGateVaultFactory...");
+  const vaultFactory = await ethers.deployContract(
+    "WardGateVaultFactory",
+    [
+      vaultImplAddress,
+      TUSD8_ADDRESS,
+      registryV2Address,
+      pqVerifierAddress,
+      deployer.address,
+      adminFactorySigner.pqRoot,
+    ],
+    deployer
   );
   const facTx = vaultFactory.deploymentTransaction();
   const facReceipt = await facTx.wait();
   const vaultFactoryAddress = await vaultFactory.getAddress();
-  console.log(`VaultFactory     : ${vaultFactoryAddress}`);
-  console.log(`Deploy Tx        : ${EXPLORER_URL}/tx/${facTx.hash} (block #${facReceipt.blockNumber})`);
+  console.log(`VaultFactory      : ${vaultFactoryAddress} (block #${facReceipt.blockNumber})`);
 
-  // 4. Link Factory into ERC8004RegistryV2 so genuine user vaults can record verified settlements
-  console.log("\n[4/5] Linking WardGateVaultFactory in ERC8004RegistryV2...");
-  const linkTx = await registryV2.setVaultFactory(vaultFactoryAddress);
-  await linkTx.wait();
-  console.log(`Factory Linked   : ${EXPLORER_URL}/tx/${linkTx.hash}`);
+  // 6. Link Factory & Seed Testbed Merchants in ERC8004RegistryV2 using on-chain WOTS+/Merkle proofs
+  console.log("\n[6/6] Linking Factory & attesting testbed merchants via WOTS+/Merkle...");
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  const linkDigest = await registryV2.computePQDigest(
+    deployer.address,
+    ethers.id("SET_VAULT_FACTORY"),
+    ethers.keccak256(coder.encode(["address"], [vaultFactoryAddress])),
+    await registryV2.pqNonceOf(deployer.address)
+  );
+  const linkProof = adminRegistrySigner.signNext(linkDigest);
+  await (await registryV2.setVaultFactory(vaultFactoryAddress, linkProof.encoded)).wait();
 
-  // 5. Seed Testbed Reference Endpoints in ERC8004RegistryV2 (Attested Oracle = 92, Unattested = <=65)
-  console.log("\n[5/5] Registering Sandbox Testbed Merchants in ERC8004RegistryV2...");
   let trustedMerchant = (process.env.TRUSTED_MERCHANT_ADDRESS || "").trim();
   let untrustedMerchant = (process.env.UNTRUSTED_MERCHANT_ADDRESS || "").trim();
   let attackerAddr = (process.env.ATTACKER_ADDRESS || "").trim();
@@ -129,22 +157,24 @@ async function main() {
   }
 
   if (!(await registryV2.isRegistered(trustedMerchant))) {
-    const r1 = await registryV2.registerFor(trustedMerchant, "/erc8004/trusted-oracle.json");
-    await r1.wait();
+    await (await registryV2.registerFor(trustedMerchant, "/erc8004/trusted-oracle.json")).wait();
   }
-  const attestTx = await registryV2.setAttestedScore(
-    trustedMerchant,
-    92,
-    "WardGate v2 Reference Testbed Oracle Attestation"
+  const attestReason = "WardGate v2 Reference Testbed Oracle Attestation";
+  const attestDigest = await registryV2.computePQDigest(
+    deployer.address,
+    ethers.id("SET_ATTESTED_SCORE"),
+    ethers.keccak256(
+      coder.encode(["address", "uint8", "bytes32"], [trustedMerchant, 92, ethers.id(attestReason)])
+    ),
+    await registryV2.pqNonceOf(deployer.address)
   );
-  await attestTx.wait();
+  const attestProof = adminRegistrySigner.signNext(attestDigest);
+  await (await registryV2.setAttestedScore(trustedMerchant, 92, attestReason, attestProof.encoded)).wait();
 
   if (!(await registryV2.isRegistered(untrustedMerchant))) {
-    const r2 = await registryV2.registerFor(untrustedMerchant, "/erc8004/untrusted-endpoint.json");
-    await r2.wait();
+    await (await registryV2.registerFor(untrustedMerchant, "/erc8004/untrusted-endpoint.json")).wait();
   }
 
-  // Live smoke checks
   const multicall = new ethers.Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, deployer);
   const [trustedEval, untrustedEval, predictedDeployerVault, mcGas] = await Promise.all([
     registryV2.evaluateTrust(trustedMerchant),
@@ -161,7 +191,7 @@ async function main() {
       `  Multicall3 Gas Check    : ${ethers.formatEther(mcGas)} tQDAY`
   );
 
-  // Persist V2 contract addresses to .env and manifest
+  upsertEnvValue(ENV_PATH, "PQ_VERIFIER_ADDRESS", pqVerifierAddress);
   upsertEnvValue(ENV_PATH, "REGISTRY_V2_ADDRESS", registryV2Address);
   upsertEnvValue(ENV_PATH, "VAULT_V2_IMPLEMENTATION_ADDRESS", vaultImplAddress);
   upsertEnvValue(ENV_PATH, "VAULT_FACTORY_ADDRESS", vaultFactoryAddress);
@@ -170,9 +200,10 @@ async function main() {
 
   fs.mkdirSync(DEPLOYMENTS_DIR, { recursive: true });
   const manifest = {
-    version: "2.0.0",
+    version: "2.1.0-pq",
     network: "QDay Aevum Testnet",
     chainId: 44005,
+    evmVersion: "shanghai",
     rpcUrl: process.env.RPC_URL || "https://rpc-test.qday.info",
     explorerUrl: EXPLORER_URL,
     deployedAt: new Date().toISOString(),
@@ -187,6 +218,16 @@ async function main() {
       Multicall3: {
         address: MULTICALL3_ADDRESS,
         explorer: `${EXPLORER_URL}/address/${MULTICALL3_ADDRESS}`,
+      },
+      WotsMerkleVerifier: {
+        address: pqVerifierAddress,
+        txHash: pqVerifier.deploymentTransaction().hash,
+        blockNumber: pqVerReceipt.blockNumber,
+        explorer: `${EXPLORER_URL}/address/${pqVerifierAddress}`,
+      },
+      WardGateVaultLib: {
+        address: vaultLibAddress,
+        explorer: `${EXPLORER_URL}/address/${vaultLibAddress}`,
       },
       ERC8004RegistryV2: {
         address: registryV2Address,
@@ -223,13 +264,10 @@ async function main() {
   };
 
   fs.writeFileSync(DEPLOYMENT_FILE, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  console.log(`\nSaved V2 deployment manifest to deployments/aevum-v2-44005.json`);
-  console.log(
-    `Updated REGISTRY_V2_ADDRESS, VAULT_V2_IMPLEMENTATION_ADDRESS, and VAULT_FACTORY_ADDRESS in .env`
-  );
+  console.log(`\nSaved V2+PQ deployment manifest to deployments/aevum-v2-44005.json`);
 }
 
 main().catch((err) => {
-  console.error("V2 deployment failed:", err);
+  console.error("V2+PQ deployment failed:", err);
   process.exit(1);
 });

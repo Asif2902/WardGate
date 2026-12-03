@@ -40,7 +40,13 @@ interface IERC8004RegistryV2 {
     event AgentURIUpdated(uint256 indexed agentId, string newAgentURI);
     event AttestorUpdated(address indexed attestor, bool authorized);
     event VaultFactoryUpdated(address indexed previousFactory, address indexed newFactory);
-    event AttestationUpdated(uint256 indexed agentId, address indexed entity, uint8 attestedScore, bool attested, string reason);
+    event AttestationUpdated(
+        uint256 indexed agentId,
+        address indexed entity,
+        uint8 attestedScore,
+        bool attested,
+        string reason
+    );
     event AttestationClearedOnTransfer(uint256 indexed agentId, address indexed from, address indexed to);
     event VerifiedSettlementRecorded(
         uint256 indexed agentId,

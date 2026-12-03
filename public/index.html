@@ -563,6 +563,9 @@
               <button type="button" role="tab" class="wg-subtab" data-policy-tab="reputation" aria-selected="false">
                 Trust &amp; lists
               </button>
+              <button type="button" role="tab" class="wg-subtab" data-policy-tab="pq" aria-selected="false">
+                Post-quantum key
+              </button>
             </div>
 
             <!-- Sub-tab 1: Liquidity & Payment Modes -->
@@ -1252,9 +1255,143 @@
                   <div class="wg-actions-row">
                     <button type="button" id="btn-give-feedback" class="wg-btn wg-btn--primary">Submit verified feedback</button>
                     <button type="button" id="btn-register-identity" class="wg-btn wg-btn--secondary">Register identity</button>
-                    <button type="submit" id="btn-set-score" class="wg-btn wg-btn--tertiary" title="Authorized protocol attestors only">Set attested score</button>
+                    <button type="submit" id="btn-set-score" class="wg-btn wg-btn--tertiary" title="Lower attested score (tightening) or update attestation">Tighten attested score</button>
                   </div>
                 </form>
+              </div>
+            </div>
+
+            <!-- Sub-tab 5: Device-Local WOTS+/Merkle Post-Quantum Protection -->
+            <div class="wg-policy-panel" id="policy-tab-pq" hidden>
+              <div class="wg-stack-lg">
+                <div class="wg-card">
+                  <div class="wg-card__header">
+                    <div class="wg-card__title-group">
+                      <h3>On-chain WOTS+/Merkle post-quantum guard</h3>
+                      <p class="wg-card__desc">
+                        Your 256-bit Winternitz (<code class="wg-inline-code">w = 16</code>, 67-chain) secret seed stays exclusively in this device's IndexedDB and is never sent to any server. Moving funds or loosening limits requires an on-chain WOTS+/Merkle proof; revoking sessions and tightening limits need only your normal wallet key.
+                      </p>
+                    </div>
+                    <span id="pq-device-badge-slot"></span>
+                  </div>
+
+                  <div class="wg-rep-meta-grid">
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Active PQ Merkle root</span>
+                      <span class="wg-kv__value" id="pq-active-root-slot">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">On-chain verifier</span>
+                      <span class="wg-kv__value" id="pq-verifier-slot">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Vault PQ nonce</span>
+                      <span class="wg-kv__value wg-tabular" id="pq-nonce-text">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Remaining one-time keys</span>
+                      <span class="wg-kv__value wg-tabular" id="pq-leaves-remaining-text">—</span>
+                    </div>
+                  </div>
+
+                  <div class="wg-field">
+                    <label class="wg-label" for="pq-leaves-progress">One-time WOTS+ signature capacity on this tree</label>
+                    <progress id="pq-leaves-progress" class="wg-pq-progress" value="0" max="64"></progress>
+                    <span class="wg-helper" id="pq-capacity-helper">
+                      Each fund movement or limit increase consumes strictly one WOTS+ leaf index and can never sign two different messages.
+                    </span>
+                  </div>
+
+                  <div class="wg-actions-row">
+                    <button type="button" id="btn-rotate-pq-root" class="wg-btn wg-btn--primary">
+                      Generate &amp; rotate post-quantum root
+                    </button>
+                  </div>
+                </div>
+
+                <div class="wg-two-col">
+                  <!-- Export Encrypted Device Backup -->
+                  <div class="wg-card">
+                    <div class="wg-card__title-group">
+                      <h3>Export encrypted local backup</h3>
+                      <p class="wg-card__desc">
+                        Encrypts your local WOTS+ seed and used-leaf state in the browser via <code class="wg-inline-code">PBKDF2-SHA256 + AES-256-GCM</code>.
+                      </p>
+                    </div>
+                    <form id="form-pq-export" class="wg-form" aria-labelledby="pq-export-heading" novalidate>
+                      <span id="pq-export-heading" class="visually-hidden">Export encrypted post-quantum backup</span>
+                      <div class="wg-field">
+                        <label class="wg-label" for="input-pq-export-pass">Backup passphrase (8+ characters)</label>
+                        <input
+                          id="input-pq-export-pass"
+                          name="pq_export_pass"
+                          class="wg-input"
+                          type="password"
+                          minlength="8"
+                          required
+                          autocomplete="new-password"
+                          aria-describedby="pq-export-hint"
+                          data-error="pq-export-error"
+                        />
+                        <span id="pq-export-hint" class="wg-helper">Used locally in WebCrypto; never transmitted over the network.</span>
+                        <span id="pq-export-error" class="wg-error-text">
+                          <span data-icon="alertTriangle" data-size="14"></span>
+                          <span>Enter at least 8 characters to encrypt your backup.</span>
+                        </span>
+                      </div>
+                      <div class="wg-actions-row">
+                        <button type="submit" id="btn-export-pq" class="wg-btn wg-btn--secondary">
+                          Download encrypted backup (.json)
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  <!-- Import Encrypted Device Backup -->
+                  <div class="wg-card">
+                    <div class="wg-card__title-group">
+                      <h3>Import backup onto this device</h3>
+                      <p class="wg-card__desc">
+                        Restore your vault's WOTS+/Merkle key into this browser's IndexedDB and sync used leaves against the chain.
+                      </p>
+                    </div>
+                    <form id="form-pq-import" class="wg-form" aria-labelledby="pq-import-heading" novalidate>
+                      <span id="pq-import-heading" class="visually-hidden">Import encrypted post-quantum backup</span>
+                      <div class="wg-field">
+                        <label class="wg-label" for="input-pq-import-file">Encrypted backup JSON file</label>
+                        <input
+                          id="input-pq-import-file"
+                          name="pq_import_file"
+                          class="wg-input"
+                          type="file"
+                          accept=".json,application/json"
+                          required
+                        />
+                      </div>
+                      <div class="wg-field">
+                        <label class="wg-label" for="input-pq-import-pass">Backup passphrase</label>
+                        <input
+                          id="input-pq-import-pass"
+                          name="pq_import_pass"
+                          class="wg-input"
+                          type="password"
+                          required
+                          autocomplete="current-password"
+                          data-error="pq-import-error"
+                        />
+                        <span id="pq-import-error" class="wg-error-text">
+                          <span data-icon="alertTriangle" data-size="14"></span>
+                          <span>Enter your backup passphrase.</span>
+                        </span>
+                      </div>
+                      <div class="wg-actions-row">
+                        <button type="submit" id="btn-import-pq" class="wg-btn wg-btn--secondary">
+                          Import local PQ key
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
               </div>
             </div>
 

@@ -38,6 +38,7 @@ export function exportAllSharedAbis() {
   const registryV2Abi = readAbi("ERC8004RegistryV2.sol", "ERC8004RegistryV2");
   const vaultV2Abi = readAbi("WardGateVaultV2.sol", "WardGateVaultV2");
   const factoryAbi = readAbi("WardGateVaultFactory.sol", "WardGateVaultFactory");
+  const pqVerifierAbi = readAbi("WotsMerkleVerifier.sol", "WotsMerkleVerifier");
 
   const content = `// Auto-generated from Hardhat build artifacts by scripts/export-abis.js
 // Do not edit manually; run \`node scripts/export-abis.js\` after \`npx hardhat compile\`.
@@ -55,6 +56,8 @@ export const ERC8004_REGISTRY_V2_ABI = ${JSON.stringify(registryV2Abi, null, 2)}
 export const WARDGATE_VAULT_V2_ABI = ${JSON.stringify(vaultV2Abi, null, 2)};
 
 export const WARDGATE_FACTORY_ABI = ${JSON.stringify(factoryAbi, null, 2)};
+
+export const WOTS_MERKLE_VERIFIER_ABI = ${JSON.stringify(pqVerifierAbi, null, 2)};
 `;
 
   fs.mkdirSync(path.join(ROOT_DIR, "shared"), { recursive: true });

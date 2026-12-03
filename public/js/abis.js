@@ -2439,6 +2439,16 @@ export const ERC8004_REGISTRY_V2_ABI = [
         "internalType": "address",
         "name": "initialOwner",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "pqVerifier_",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "initialOwnerPQRoot",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "nonpayable",
@@ -2604,6 +2614,60 @@ export const ERC8004_REGISTRY_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "InvalidPQRoot",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "InvalidPQSignature",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "verifier",
+        "type": "address"
+      }
+    ],
+    "name": "InvalidPQVerifier",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "length",
+        "type": "uint256"
+      }
+    ],
+    "name": "MalformedPQProof",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "address",
         "name": "voter",
         "type": "address"
@@ -2637,6 +2701,49 @@ export const ERC8004_REGISTRY_V2_ABI = [
       }
     ],
     "name": "OwnableUnauthorizedAccount",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OwnershipRenunciationDisabled",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "PQLeafAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "action",
+        "type": "string"
+      }
+    ],
+    "name": "PQSignatureRequired",
     "type": "error"
   },
   {
@@ -2904,6 +3011,93 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "inputs": [
       {
         "indexed": true,
+        "internalType": "address",
+        "name": "actor",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "digest",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQAuthorizationConsumed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "actor",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "previousRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "newRoot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "previousVerifier",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      }
+    ],
+    "name": "PQVerifierUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "uint256",
         "name": "agentId",
         "type": "uint256"
@@ -3124,6 +3318,97 @@ export const ERC8004_REGISTRY_V2_ABI = [
   },
   {
     "inputs": [],
+    "name": "ACTION_GRANT_ATTESTOR",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_ATTESTED_SCORE",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_PQ_ROOT",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_PQ_VERIFIER",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_VAULT_FACTORY",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SUBMIT_VERIFIED_FEEDBACK",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_TRANSFER_OWNERSHIP",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "BAYESIAN_PRIOR_SCORE",
     "outputs": [
       {
@@ -3182,6 +3467,19 @@ export const ERC8004_REGISTRY_V2_ABI = [
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "PQ_DOMAIN_TAG",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",
@@ -3259,6 +3557,40 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "name": "clearAttestation",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "actor",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "paramsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      }
+    ],
+    "name": "computePQDigest",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -3507,6 +3839,48 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "attestor",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "attestorPQRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "grantAttestorWithPQ",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "historicalPQRoots",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "owner",
         "type": "address"
       },
@@ -3517,6 +3891,30 @@ export const ERC8004_REGISTRY_V2_ABI = [
       }
     ],
     "name": "isApprovedForAll",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "isPQLeafUsed",
     "outputs": [
       {
         "internalType": "bool",
@@ -3584,6 +3982,57 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "outputs": [
       {
         "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "name": "pqNonceOf",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "name": "pqRootOf",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqVerifier",
+    "outputs": [
+      {
+        "internalType": "contract IWotsMerkleVerifier",
         "name": "",
         "type": "address"
       }
@@ -3713,7 +4162,7 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -3832,6 +4281,11 @@ export const ERC8004_REGISTRY_V2_ABI = [
         "internalType": "string",
         "name": "reason",
         "type": "string"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setAttestedScore",
@@ -3860,9 +4314,50 @@ export const ERC8004_REGISTRY_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "newPQRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPQRoot",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPQVerifier",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "address",
         "name": "newFactory",
         "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setVaultFactory",
@@ -3920,6 +4415,11 @@ export const ERC8004_REGISTRY_V2_ABI = [
         "internalType": "bytes32",
         "name": "feedbackHash",
         "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "submitVerifiedFeedback",
@@ -4018,11 +4518,34 @@ export const ERC8004_REGISTRY_V2_ABI = [
     "inputs": [
       {
         "internalType": "address",
-        "name": "newOwner",
+        "name": "",
         "type": "address"
       }
     ],
     "name": "transferOwnership",
+    "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newOwner",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "newOwnerPQRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "transferOwnershipWithPQ",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -4132,6 +4655,22 @@ export const WARDGATE_VAULT_V2_ABI = [
       }
     ],
     "name": "ECDSAInvalidSignatureS",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "implementation",
+        "type": "address"
+      }
+    ],
+    "name": "ERC1967InvalidImplementation",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ERC1967NonPayable",
     "type": "error"
   },
   {
@@ -4248,6 +4787,49 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "InvalidPQRoot",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "InvalidPQSignature",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "verifier",
+        "type": "address"
+      }
+    ],
+    "name": "InvalidPQVerifier",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "string",
         "name": "reason",
         "type": "string"
@@ -4270,11 +4852,6 @@ export const WARDGATE_VAULT_V2_ABI = [
       }
     ],
     "name": "InvalidSessionSignature",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "InvalidShortString",
     "type": "error"
   },
   {
@@ -4302,6 +4879,49 @@ export const WARDGATE_VAULT_V2_ABI = [
       }
     ],
     "name": "OwnableUnauthorizedAccount",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OwnershipRenunciationDisabled",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "PQLeafAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "action",
+        "type": "string"
+      }
+    ],
+    "name": "PQSignatureRequired",
     "type": "error"
   },
   {
@@ -4404,23 +5024,44 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
-        "internalType": "string",
-        "name": "str",
-        "type": "string"
-      }
-    ],
-    "name": "StringTooLong",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "bytes32",
         "name": "taskId",
         "type": "bytes32"
       }
     ],
     "name": "TaskAlreadyProcessed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UUPSUnauthorizedCallContext",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "slot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "UUPSUnsupportedProxiableUUID",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "callerRegistry",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "actor",
+        "type": "address"
+      }
+    ],
+    "name": "UnauthorizedRegistryCaller",
     "type": "error"
   },
   {
@@ -4432,6 +5073,38 @@ export const WARDGATE_VAULT_V2_ABI = [
     "inputs": [],
     "name": "ZeroAmount",
     "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "previousAdmin",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "newAdmin",
+        "type": "address"
+      }
+    ],
+    "name": "AdminChanged",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "beacon",
+        "type": "address"
+      }
+    ],
+    "name": "BeaconUpgraded",
+    "type": "event"
   },
   {
     "anonymous": false,
@@ -4456,12 +5129,6 @@ export const WARDGATE_VAULT_V2_ABI = [
       }
     ],
     "name": "Deposited",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [],
-    "name": "EIP712DomainChanged",
     "type": "event"
   },
   {
@@ -4520,6 +5187,81 @@ export const WARDGATE_VAULT_V2_ABI = [
       }
     ],
     "name": "OwnershipTransferred",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "digest",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQAuthorizationConsumed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "previousRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "newRoot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "previousVerifier",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      }
+    ],
+    "name": "PQVerifierUpdated",
     "type": "event"
   },
   {
@@ -4862,7 +5604,20 @@ export const WARDGATE_VAULT_V2_ABI = [
       {
         "indexed": true,
         "internalType": "address",
-        "name": "owner",
+        "name": "implementation",
+        "type": "address"
+      }
+    ],
+    "name": "Upgraded",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "to",
         "type": "address"
       },
       {
@@ -4935,6 +5690,19 @@ export const WARDGATE_VAULT_V2_ABI = [
   },
   {
     "inputs": [],
+    "name": "PQ_DOMAIN_TAG",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "WEEK_WINDOW",
     "outputs": [
       {
@@ -4971,6 +5739,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "bytes32",
         "name": "intentHash",
         "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "approveIntent",
@@ -4984,6 +5757,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "uint256",
         "name": "qId",
         "type": "uint256"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "approveQuarantined",
@@ -5055,6 +5833,35 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "paramsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      }
+    ],
+    "name": "computePQDigest",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "components": [
           {
             "internalType": "address",
@@ -5115,9 +5922,42 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "struct WardGateVaultV2.SessionConfigInput",
         "name": "cfg",
         "type": "tuple"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "configureSession",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "actor",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "paramsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "consumePQFromRegistry",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -5195,49 +6035,6 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "bytes32",
         "name": "",
         "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "eip712Domain",
-    "outputs": [
-      {
-        "internalType": "bytes1",
-        "name": "fields",
-        "type": "bytes1"
-      },
-      {
-        "internalType": "string",
-        "name": "name",
-        "type": "string"
-      },
-      {
-        "internalType": "string",
-        "name": "version",
-        "type": "string"
-      },
-      {
-        "internalType": "uint256",
-        "name": "chainId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "address",
-        "name": "verifyingContract",
-        "type": "address"
-      },
-      {
-        "internalType": "bytes32",
-        "name": "salt",
-        "type": "bytes32"
-      },
-      {
-        "internalType": "uint256[]",
-        "name": "extensions",
-        "type": "uint256[]"
       }
     ],
     "stateMutability": "view",
@@ -5339,6 +6136,42 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getImplementation",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "impl",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getPQStatus",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "verifier",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -5812,6 +6645,21 @@ export const WARDGATE_VAULT_V2_ABI = [
             "internalType": "struct WardGateVaultV2.SessionStatusView",
             "name": "session",
             "type": "tuple"
+          },
+          {
+            "internalType": "address",
+            "name": "pqVerifier",
+            "type": "address"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "pqRoot",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "pqNonce",
+            "type": "uint256"
           }
         ],
         "internalType": "struct WardGateVaultV2.VaultSnapshot",
@@ -5825,29 +6673,141 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
-        "internalType": "address",
-        "name": "token_",
-        "type": "address"
-      },
+        "components": [
+          {
+            "internalType": "address",
+            "name": "sessionKey",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "cooldownSeconds",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "minReputationScore",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxPerTx",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "autoApproveMaxTx",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "dailyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "weeklyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monthlyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "allowlistOnly",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "requirePreApprovedIntent",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct WardGateVaultV2.SessionConfigInput",
+        "name": "cfg",
+        "type": "tuple"
+      }
+    ],
+    "name": "hashSessionConfig",
+    "outputs": [
       {
-        "internalType": "address",
-        "name": "reputationRegistry_",
-        "type": "address"
-      },
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
       {
-        "internalType": "address",
-        "name": "factory_",
-        "type": "address"
-      },
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "historicalPQRoots",
+    "outputs": [
       {
-        "internalType": "address",
-        "name": "initialOwner_",
-        "type": "address"
-      },
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
       {
-        "internalType": "enum WardGateVaultV2.PaymentMode",
-        "name": "initialMode_",
-        "type": "uint8"
+        "components": [
+          {
+            "internalType": "address",
+            "name": "token",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "reputationRegistry",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "pqVerifier",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "factory",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "initialOwner",
+            "type": "address"
+          },
+          {
+            "internalType": "enum WardGateVaultV2.PaymentMode",
+            "name": "initialMode",
+            "type": "uint8"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "initialPQRoot",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct WardGateVaultV2.InitParams",
+        "name": "params",
+        "type": "tuple"
       },
       {
         "components": [
@@ -5910,6 +6870,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "struct WardGateVaultV2.SessionConfigInput",
         "name": "initialSession_",
         "type": "tuple"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof_",
+        "type": "bytes"
       }
     ],
     "name": "initialize",
@@ -5921,12 +6886,112 @@ export const WARDGATE_VAULT_V2_ABI = [
     "inputs": [
       {
         "internalType": "bytes32",
-        "name": "hash",
+        "name": "root",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "isPQLeafUsed",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "sessionKey",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "cooldownSeconds",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "minReputationScore",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxPerTx",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "autoApproveMaxTx",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "dailyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "weeklyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monthlyCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "allowlistOnly",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "requirePreApprovedIntent",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct WardGateVaultV2.SessionConfigInput",
+        "name": "cfg",
+        "type": "tuple"
+      }
+    ],
+    "name": "isStrictSessionTightening",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
         "type": "bytes32"
       },
       {
         "internalType": "bytes",
-        "name": "signature",
+        "name": "",
         "type": "bytes"
       }
     ],
@@ -5938,7 +7003,7 @@ export const WARDGATE_VAULT_V2_ABI = [
         "type": "bytes4"
       }
     ],
-    "stateMutability": "view",
+    "stateMutability": "pure",
     "type": "function"
   },
   {
@@ -5962,6 +7027,58 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "enum WardGateVaultV2.PaymentMode",
         "name": "",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqNonce",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqRoot",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqVerifier",
+    "outputs": [
+      {
+        "internalType": "contract IWotsMerkleVerifier",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "proxiableUUID",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",
@@ -6087,7 +7204,7 @@ export const WARDGATE_VAULT_V2_ABI = [
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -6236,9 +7353,50 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "newPQRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPQRoot",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPQVerifier",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "enum WardGateVaultV2.PaymentMode",
         "name": "newMode",
         "type": "uint8"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setPaymentMode",
@@ -6257,6 +7415,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "bool",
         "name": "allowed",
         "type": "bool"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setRecipientAllowlist",
@@ -6275,6 +7438,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "bool",
         "name": "denied",
         "type": "bool"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setRecipientDenylist",
@@ -6288,6 +7456,11 @@ export const WARDGATE_VAULT_V2_ABI = [
         "internalType": "address",
         "name": "newRegistry",
         "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setReputationRegistry",
@@ -6312,13 +7485,54 @@ export const WARDGATE_VAULT_V2_ABI = [
     "inputs": [
       {
         "internalType": "address",
-        "name": "newOwner",
+        "name": "",
         "type": "address"
       }
     ],
     "name": "transferOwnership",
     "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newOwner",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "transferOwnershipWithPQ",
+    "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "upgradeToAndCall",
+    "outputs": [],
+    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -6356,9 +7570,19 @@ export const WARDGATE_VAULT_V2_ABI = [
   {
     "inputs": [
       {
+        "internalType": "address",
+        "name": "to",
+        "type": "address"
+      },
+      {
         "internalType": "uint256",
         "name": "amount",
         "type": "uint256"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "withdraw",
@@ -6388,32 +7612,86 @@ export const WARDGATE_FACTORY_ABI = [
       },
       {
         "internalType": "address",
+        "name": "defaultPQVerifier_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
         "name": "factoryOwner_",
         "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "factoryOwnerPQRoot_",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "nonpayable",
     "type": "constructor"
   },
   {
-    "inputs": [],
-    "name": "FailedDeployment",
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "implementation",
+        "type": "address"
+      }
+    ],
+    "name": "InvalidImplementation",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "InvalidPQRoot",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "InvalidPQSignature",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "verifier",
+        "type": "address"
+      }
+    ],
+    "name": "InvalidPQVerifier",
     "type": "error"
   },
   {
     "inputs": [
       {
         "internalType": "uint256",
-        "name": "balance",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "needed",
+        "name": "length",
         "type": "uint256"
       }
     ],
-    "name": "InsufficientBalance",
+    "name": "MalformedPQProof",
     "type": "error"
   },
   {
@@ -6456,8 +7734,100 @@ export const WARDGATE_FACTORY_ABI = [
   },
   {
     "inputs": [],
+    "name": "OwnershipRenunciationDisabled",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "PQLeafAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "action",
+        "type": "string"
+      }
+    ],
+    "name": "PQSignatureRequired",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "caller",
+        "type": "address"
+      }
+    ],
+    "name": "UnauthorizedVaultCaller",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "ZeroAddress",
     "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "previousImplementation",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      }
+    ],
+    "name": "DefaultImplementationUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "previousVerifier",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      }
+    ],
+    "name": "DefaultPQVerifierUpdated",
+    "type": "event"
   },
   {
     "anonymous": false,
@@ -6495,6 +7865,62 @@ export const WARDGATE_FACTORY_ABI = [
       }
     ],
     "name": "OwnershipTransferred",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "pqRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "digest",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQAuthorizationConsumed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "previousRoot",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "newRoot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "PQRootUpdated",
     "type": "event"
   },
   {
@@ -6542,94 +7968,147 @@ export const WARDGATE_FACTORY_ABI = [
         "internalType": "enum WardGateVaultV2.PaymentMode",
         "name": "initialMode",
         "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "initialPQRoot",
+        "type": "bytes32"
       }
     ],
     "name": "VaultCreated",
     "type": "event"
   },
   {
+    "anonymous": false,
     "inputs": [
       {
+        "indexed": true,
         "internalType": "address",
         "name": "vault",
         "type": "address"
       },
       {
-        "internalType": "enum WardGateVaultV2.PaymentMode",
-        "name": "initialMode",
-        "type": "uint8"
-      },
-      {
+        "indexed": true,
         "internalType": "address",
-        "name": "vaultOwner",
+        "name": "previousOwner",
         "type": "address"
       },
       {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "sessionKey",
-            "type": "address"
-          },
-          {
-            "internalType": "uint64",
-            "name": "expiresAt",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint64",
-            "name": "cooldownSeconds",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint8",
-            "name": "minReputationScore",
-            "type": "uint8"
-          },
-          {
-            "internalType": "uint256",
-            "name": "maxPerTx",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "autoApproveMaxTx",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "dailyCap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "weeklyCap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "monthlyCap",
-            "type": "uint256"
-          },
-          {
-            "internalType": "bool",
-            "name": "allowlistOnly",
-            "type": "bool"
-          },
-          {
-            "internalType": "bool",
-            "name": "requirePreApprovedIntent",
-            "type": "bool"
-          }
-        ],
-        "internalType": "struct WardGateVaultV2.SessionConfigInput",
-        "name": "initialSession",
-        "type": "tuple"
+        "indexed": true,
+        "internalType": "address",
+        "name": "newOwner",
+        "type": "address"
       }
     ],
-    "name": "_initClone",
-    "outputs": [],
-    "stateMutability": "nonpayable",
+    "name": "VaultOwnerSynced",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_DEFAULT_REGISTRY",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_DEFAULT_VERIFIER",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_IMPLEMENTATION",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_SET_PQ_ROOT",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "ACTION_TRANSFER_OWNERSHIP",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "PQ_DOMAIN_TAG",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "action",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "paramsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      }
+    ],
+    "name": "computePQDigest",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -6638,6 +8117,11 @@ export const WARDGATE_FACTORY_ABI = [
         "internalType": "enum WardGateVaultV2.PaymentMode",
         "name": "initialMode",
         "type": "uint8"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "initialPQRoot",
+        "type": "bytes32"
       }
     ],
     "name": "createVault",
@@ -6659,6 +8143,11 @@ export const WARDGATE_FACTORY_ABI = [
         "type": "uint8"
       },
       {
+        "internalType": "bytes32",
+        "name": "initialPQRoot",
+        "type": "bytes32"
+      },
+      {
         "components": [
           {
             "internalType": "address",
@@ -6719,6 +8208,11 @@ export const WARDGATE_FACTORY_ABI = [
         "internalType": "struct WardGateVaultV2.SessionConfigInput",
         "name": "initialSession",
         "type": "tuple"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "createVaultWithSession",
@@ -6730,6 +8224,19 @@ export const WARDGATE_FACTORY_ABI = [
       }
     ],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "defaultPQVerifier",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -6776,6 +8283,25 @@ export const WARDGATE_FACTORY_ABI = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "historicalPQRoots",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "implementation",
     "outputs": [
@@ -6783,6 +8309,30 @@ export const WARDGATE_FACTORY_ABI = [
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "root",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      }
+    ],
+    "name": "isPQLeafUsed",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",
@@ -6808,6 +8358,25 @@ export const WARDGATE_FACTORY_ABI = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "owner",
+        "type": "address"
+      }
+    ],
+    "name": "nextVaultIndex",
+    "outputs": [
+      {
+        "internalType": "uint96",
+        "name": "",
+        "type": "uint96"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "owner",
     "outputs": [
@@ -6815,6 +8384,32 @@ export const WARDGATE_FACTORY_ABI = [
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqNonce",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pqRoot",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",
@@ -6867,7 +8462,7 @@ export const WARDGATE_FACTORY_ABI = [
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -6887,11 +8482,52 @@ export const WARDGATE_FACTORY_ABI = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "newVerifier",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setDefaultPQVerifier",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "newRegistry",
         "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
       }
     ],
     "name": "setDefaultReputationRegistry",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "newPQRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPQRoot",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -6905,6 +8541,47 @@ export const WARDGATE_FACTORY_ABI = [
       }
     ],
     "name": "setPrimaryVault",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setVaultImplementation",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "vault",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "previousOwner",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "newOwner",
+        "type": "address"
+      }
+    ],
+    "name": "syncVaultOwner",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -6939,11 +8616,29 @@ export const WARDGATE_FACTORY_ABI = [
     "inputs": [
       {
         "internalType": "address",
-        "name": "newOwner",
+        "name": "",
         "type": "address"
       }
     ],
     "name": "transferOwnership",
+    "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newOwner",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "pqProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "transferOwnershipWithPQ",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -6965,6 +8660,145 @@ export const WARDGATE_FACTORY_ABI = [
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  }
+];
+
+export const WOTS_MERKLE_VERIFIER_ABI = [
+  {
+    "inputs": [],
+    "name": "MAX_TREE_HEIGHT",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "PACKED_HEADER_AND_SIG_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "WOTS_CHAINS",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "messageDigest",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "packedProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "recoverRootCompact",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "computedRoot",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "expectedRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "messageDigest",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "leafIndex",
+        "type": "uint32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "pubSeed",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32[67]",
+        "name": "wotsSig",
+        "type": "bytes32[67]"
+      },
+      {
+        "internalType": "bytes32[]",
+        "name": "siblings",
+        "type": "bytes32[]"
+      }
+    ],
+    "name": "verify",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "valid",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "expectedRoot",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "messageDigest",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "packedProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "verifyCompact",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "valid",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "pure",
     "type": "function"
   }
 ];

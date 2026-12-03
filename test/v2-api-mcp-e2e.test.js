@@ -4,6 +4,7 @@ import http from "node:http";
 import test from "node:test";
 import { network } from "hardhat";
 import { setCustomProviderForTests } from "../lib/chain.js";
+import { StatefulWotsMerkleSigner } from "../shared/wots-merkle.js";
 import {
   generateMcpToken,
   unwrapSessionPrivateKey,
@@ -19,6 +20,8 @@ let server = null;
 let baseUrl = "";
 let hh = null;
 let savedEnv = {};
+let alicePQ = null;
+let bobPQ = null;
 const OVERRIDDEN_ENV_KEYS = [
   "TURSO_DATABASE_URL",
   "WARDGATE_LOCAL_DB_URL",
@@ -65,17 +68,35 @@ test.before(async () => {
     })
   ).wait();
 
-  // Deploy 6-decimal EIP-2612 tUSD8 fixture, RegistryV2, VaultV2 impl, and VaultFactory
+  // Deploy 6-decimal EIP-2612 tUSD8 fixture, WotsMerkleVerifier, WardGateVaultLib, RegistryV2, VaultV2 impl, and VaultFactory
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  const adminRegPQ = new StatefulWotsMerkleSigner({ height: 5 });
+  const adminFacPQ = new StatefulWotsMerkleSigner({ height: 5 });
+  alicePQ = new StatefulWotsMerkleSigner({ height: 5 });
+  bobPQ = new StatefulWotsMerkleSigner({ height: 5 });
+
   const TokenFactory = await ethers.getContractFactory("ERC20PermitTestFixture", deployer);
   const tusd8 = await TokenFactory.deploy();
   await tusd8.waitForDeployment();
 
+  const pqVerifier = await ethers.deployContract("WotsMerkleVerifier", [], deployer);
+  await pqVerifier.waitForDeployment();
+
+  const vaultLib = await ethers.deployContract("WardGateVaultLib", [], deployer);
+  await vaultLib.waitForDeployment();
+
   const RegistryFactory = await ethers.getContractFactory("ERC8004RegistryV2", deployer);
-  const registryV2 = await RegistryFactory.deploy(deployer.address);
+  const registryV2 = await RegistryFactory.deploy(
+    deployer.address,
+    await pqVerifier.getAddress(),
+    adminRegPQ.pqRoot
+  );
   await registryV2.waitForDeployment();
 
-  const ImplFactory = await ethers.getContractFactory("WardGateVaultV2", deployer);
-  const vaultImpl = await ImplFactory.deploy();
+  const vaultImpl = await ethers.deployContract("WardGateVaultV2", [], {
+    signer: deployer,
+    libraries: { WardGateVaultLib: await vaultLib.getAddress() },
+  });
   await vaultImpl.waitForDeployment();
 
   const VaultFactoryContract = await ethers.getContractFactory("WardGateVaultFactory", deployer);
@@ -83,15 +104,40 @@ test.before(async () => {
     await vaultImpl.getAddress(),
     await tusd8.getAddress(),
     await registryV2.getAddress(),
-    deployer.address
+    await pqVerifier.getAddress(),
+    deployer.address,
+    adminFacPQ.pqRoot
   );
   await vaultFactory.waitForDeployment();
 
-  await (await registryV2.setVaultFactory(await vaultFactory.getAddress())).wait();
+  const facAddr = await vaultFactory.getAddress();
+  const linkDigest = await registryV2.computePQDigest(
+    deployer.address,
+    ethers.id("SET_VAULT_FACTORY"),
+    ethers.keccak256(coder.encode(["address"], [facAddr])),
+    await registryV2.pqNonceOf(deployer.address)
+  );
+  await (await registryV2.setVaultFactory(facAddr, adminRegPQ.signNext(linkDigest).encoded)).wait();
 
   // Register & attest trusted merchant (92/100); register unattested merchant (<=65)
   await (await registryV2.registerFor(trustedMerchant.address, "/erc8004/trusted-oracle.json")).wait();
-  await (await registryV2.setAttestedScore(trustedMerchant.address, 92, "Audited oracle")).wait();
+  const attestReason = "Audited oracle";
+  const attestDigest = await registryV2.computePQDigest(
+    deployer.address,
+    ethers.id("SET_ATTESTED_SCORE"),
+    ethers.keccak256(
+      coder.encode(["address", "uint8", "bytes32"], [trustedMerchant.address, 92, ethers.id(attestReason)])
+    ),
+    await registryV2.pqNonceOf(deployer.address)
+  );
+  await (
+    await registryV2.setAttestedScore(
+      trustedMerchant.address,
+      92,
+      attestReason,
+      adminRegPQ.signNext(attestDigest).encoded
+    )
+  ).wait();
   await (await registryV2.registerFor(untrustedMerchant.address, "/erc8004/untrusted-endpoint.json")).wait();
 
   process.env.CHAIN_ID = String(net.chainId);
@@ -265,7 +311,7 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   await (await tusd8.mint(bob.address, 25_000_000n)).wait();
 
   // 1. Alice deploys Vault in AUTOMATIC mode (0) and deposits 10 tUSD8 via EIP-2612 Permit
-  await (await factory.connect(alice).createVault(0)).wait();
+  await (await factory.connect(alice).createVault(0, alicePQ.pqRoot)).wait();
   const [aliceVaultAddr] = await factory.getVaultsByOwner(alice.address);
   const aliceVault = await ethers.getContractAt("WardGateVaultV2", aliceVaultAddr, alice);
 
@@ -302,7 +348,7 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   ).wait();
 
   // 2. Bob deploys Vault in MANUAL_APPROVAL mode (1) and deposits 10 tUSD8
-  await (await factory.connect(bob).createVault(1)).wait();
+  await (await factory.connect(bob).createVault(1, bobPQ.pqRoot)).wait();
   const [bobVaultAddr] = await factory.getVaultsByOwner(bob.address);
   const bobVault = await ethers.getContractAt("WardGateVaultV2", bobVaultAddr, bob);
   await (await tusd8.connect(bob).approve(bobVaultAddr, 10_000_000n)).wait();
@@ -330,37 +376,42 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   const bobSessionWallet = ethers.Wallet.createRandom();
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 7 * 86400);
 
-  await (
-    await aliceVault.configureSession({
-      sessionKey: aliceSessionWallet.address,
-      expiresAt,
-      cooldownSeconds: 0n,
-      minReputationScore: 70,
-      maxPerTx: 2_000_000n,
-      autoApproveMaxTx: 1_000_000n,
-      dailyCap: 5_000_000n,
-      weeklyCap: 15_000_000n,
-      monthlyCap: 40_000_000n,
-      allowlistOnly: false,
-      requirePreApprovedIntent: false,
-    })
-  ).wait();
+  const signVaultSess = async (vaultContract, pqSigner, cfg) => {
+    const paramsHash = await vaultContract.hashSessionConfig(cfg);
+    const [, , n] = await vaultContract.getPQStatus();
+    const d = await vaultContract.computePQDigest(ethers.id("CONFIGURE_SESSION"), paramsHash, n);
+    return pqSigner.signNext(d).encoded;
+  };
 
-  await (
-    await bobVault.configureSession({
-      sessionKey: bobSessionWallet.address,
-      expiresAt,
-      cooldownSeconds: 0n,
-      minReputationScore: 70,
-      maxPerTx: 2_000_000n,
-      autoApproveMaxTx: 1_000_000n,
-      dailyCap: 5_000_000n,
-      weeklyCap: 15_000_000n,
-      monthlyCap: 40_000_000n,
-      allowlistOnly: false,
-      requirePreApprovedIntent: false,
-    })
-  ).wait();
+  const aliceCfg1 = {
+    sessionKey: aliceSessionWallet.address,
+    expiresAt,
+    cooldownSeconds: 0n,
+    minReputationScore: 70,
+    maxPerTx: 2_000_000n,
+    autoApproveMaxTx: 1_000_000n,
+    dailyCap: 5_000_000n,
+    weeklyCap: 15_000_000n,
+    monthlyCap: 40_000_000n,
+    allowlistOnly: false,
+    requirePreApprovedIntent: false,
+  };
+  await (await aliceVault.configureSession(aliceCfg1, await signVaultSess(aliceVault, alicePQ, aliceCfg1))).wait();
+
+  const bobCfg1 = {
+    sessionKey: bobSessionWallet.address,
+    expiresAt,
+    cooldownSeconds: 0n,
+    minReputationScore: 70,
+    maxPerTx: 2_000_000n,
+    autoApproveMaxTx: 1_000_000n,
+    dailyCap: 5_000_000n,
+    weeklyCap: 15_000_000n,
+    monthlyCap: 40_000_000n,
+    allowlistOnly: false,
+    requirePreApprovedIntent: false,
+  };
+  await (await bobVault.configureSession(bobCfg1, await signVaultSess(bobVault, bobPQ, bobCfg1))).wait();
 
   const alicePairResp = await fetch(`${baseUrl}/api/agents`, {
     method: "POST",
@@ -570,8 +621,20 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
   });
   assert.equal(prematureRes.status, 409);
 
-  // 11. Bob explicitly approves #0 on-chain; test S4b/S4c (wrong status & fake txHash rejected) & S2 (verify_unlock auth)
-  const approveTx = await bobVault.approveQuarantined(0);
+  // 11. Bob explicitly approves #0 on-chain with local WOTS+/Merkle proof
+  const [qItem0, qMeta0] = await bobVault.getQuarantineItem(0);
+  const [, , bobNonce] = await bobVault.getPQStatus();
+  const qDigest = await bobVault.computePQDigest(
+    ethers.id("APPROVE_QUARANTINED"),
+    ethers.keccak256(
+      ethers.AbiCoder.defaultAbiCoder().encode(
+        ["uint256", "address", "uint256", "bytes32"],
+        [0n, qItem0.recipient, qItem0.amount, qMeta0.taskId]
+      )
+    ),
+    bobNonce
+  );
+  const approveTx = await bobVault.approveQuarantined(0, bobPQ.signNext(qDigest).encoded);
   const approveReceipt = await approveTx.wait();
 
   // Regression S4b: Wrong status conflicts with on-chain state -> 409
@@ -676,20 +739,21 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
 
   // Reconfigure Alice's session with 15s cooldown, then verify velocity_test triggers primer + CooldownActive burst!
   const nowSecVel = BigInt(Math.floor(Date.now() / 1000));
+  const aliceVelCfg = {
+    sessionKey: aliceSessionWallet.address,
+    expiresAt: nowSecVel + 86400n * 7n,
+    cooldownSeconds: 15n,
+    minReputationScore: 70,
+    maxPerTx: 1_000_000n,
+    autoApproveMaxTx: 500_000n,
+    dailyCap: 5_000_000n,
+    weeklyCap: 15_000_000n,
+    monthlyCap: 50_000_000n,
+    allowlistOnly: false,
+    requirePreApprovedIntent: false,
+  };
   await (
-    await aliceVault.configureSession({
-      sessionKey: aliceSessionWallet.address,
-      expiresAt: nowSecVel + 86400n * 7n,
-      cooldownSeconds: 15n,
-      minReputationScore: 70,
-      maxPerTx: 1_000_000n,
-      autoApproveMaxTx: 500_000n,
-      dailyCap: 5_000_000n,
-      weeklyCap: 15_000_000n,
-      monthlyCap: 50_000_000n,
-      allowlistOnly: false,
-      requirePreApprovedIntent: false,
-    })
+    await aliceVault.configureSession(aliceVelCfg, await signVaultSess(aliceVault, alicePQ, aliceVelCfg))
   ).wait();
 
   // Case 1: Cooldown is already active from Alice's recent x402 payment -> immediately blocks at 0 gas with NO primer tx!
@@ -910,21 +974,26 @@ test("OAuth 2.1 E2E: Claude.ai & ChatGPT discovery, DCR, CIMD, PKCE S256, form-u
   // 5. Authorize a fresh zero-gas session key on Alice's vault for OAuth grants
   const oauthSessionWallet = ethers.Wallet.createRandom();
   const expiresAt = BigInt((await hh.ethers.provider.getBlock("latest")).timestamp + 7 * 86400);
-  await (
-    await aliceVault.configureSession({
-      sessionKey: oauthSessionWallet.address,
-      expiresAt,
-      cooldownSeconds: 0n,
-      minReputationScore: 70,
-      maxPerTx: 2_000_000n,
-      autoApproveMaxTx: 1_000_000n,
-      dailyCap: 5_000_000n,
-      weeklyCap: 15_000_000n,
-      monthlyCap: 40_000_000n,
-      allowlistOnly: false,
-      requirePreApprovedIntent: false,
-    })
-  ).wait();
+  const oauthSessCfg = {
+    sessionKey: oauthSessionWallet.address,
+    expiresAt,
+    cooldownSeconds: 0n,
+    minReputationScore: 70,
+    maxPerTx: 2_000_000n,
+    autoApproveMaxTx: 1_000_000n,
+    dailyCap: 5_000_000n,
+    weeklyCap: 15_000_000n,
+    monthlyCap: 40_000_000n,
+    allowlistOnly: false,
+    requirePreApprovedIntent: false,
+  };
+  const [, , aliceOAuthNonce] = await aliceVault.getPQStatus();
+  const oauthDigest = await aliceVault.computePQDigest(
+    ethers.id("CONFIGURE_SESSION"),
+    await aliceVault.hashSessionConfig(oauthSessCfg),
+    aliceOAuthNonce
+  );
+  await (await aliceVault.configureSession(oauthSessCfg, alicePQ.signNext(oauthDigest).encoded)).wait();
 
   // Cross-vault OAuth approval attempt (Alice trying to bind Bob's vault) MUST fail with 403
   const pkceCross = makePkce();

@@ -15,11 +15,11 @@ export default defineConfig({
   solidity: {
     version: "0.8.24",
     settings: {
-      evmVersion: "cancun",
+      evmVersion: "shanghai",
       viaIR: true,
       optimizer: {
         enabled: true,
-        runs: 200,
+        runs: 1,
       },
     },
   },

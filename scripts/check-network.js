@@ -23,15 +23,42 @@ async function main() {
     throw new Error(`Chain ID mismatch: expected ${EXPECTED_CHAIN_ID}, got ${network.chainId}`);
   }
 
-  const [block, feeData, tokenCode] = await Promise.all([
+  const [clientVersion, block, feeData, tokenCode, push0Res, mcopyRes, tstoreRes] = await Promise.all([
+    provider.send("web3_clientVersion", []),
     provider.getBlock("latest"),
     provider.getFeeData(),
     provider.getCode(TUSD8_ADDRESS),
+    // Shanghai PUSH0 (0x5f): PUSH0; PUSH1 0x00; MSTORE; PUSH1 0x20; PUSH1 0x00; RETURN
+    provider
+      .send("eth_call", [{ data: "0x5f60005260206000f3" }, "latest"])
+      .then((res) => ({ supported: res === "0x" + "00".repeat(32), raw: res }))
+      .catch((err) => ({ supported: false, error: err?.error?.message || err.message })),
+    // Cancun MCOPY (0x5e): PUSH1 0x20; PUSH1 0x00; PUSH1 0x00; MCOPY; STOP
+    provider
+      .send("eth_call", [{ data: "0x6020600060005e00" }, "latest"])
+      .then(() => ({ supported: true }))
+      .catch((err) => ({ supported: false, error: err?.error?.message || err.message })),
+    // Cancun TSTORE (0x5d): PUSH1 0x01; PUSH1 0x00; TSTORE; STOP
+    provider
+      .send("eth_call", [{ data: "0x600160005d00" }, "latest"])
+      .then(() => ({ supported: true }))
+      .catch((err) => ({ supported: false, error: err?.error?.message || err.message })),
   ]);
 
+  const detectedEvmVersion = mcopyRes.supported && tstoreRes.supported
+    ? "cancun"
+    : push0Res.supported
+      ? "shanghai"
+      : "paris";
+
   console.log(`Connected Chain: ${network.chainId} (VERIFIED)`);
+  console.log(`Node Client    : ${clientVersion}`);
   console.log(`Latest Block   : #${block.number} (${new Date(block.timestamp * 1000).toISOString()})`);
   console.log(`Gas Price      : ${feeData.gasPrice ? ethers.formatUnits(feeData.gasPrice, "gwei") + " gwei" : "n/a"}`);
+  console.log(`Shanghai PUSH0 : ${push0Res.supported ? "SUPPORTED" : `UNSUPPORTED (${push0Res.error})`}`);
+  console.log(`Cancun MCOPY   : ${mcopyRes.supported ? "SUPPORTED" : `UNSUPPORTED (${mcopyRes.error})`}`);
+  console.log(`Cancun TSTORE  : ${tstoreRes.supported ? "SUPPORTED" : `UNSUPPORTED (${tstoreRes.error})`}`);
+  console.log(`Target EVM     : ${detectedEvmVersion}`);
 
   if (!tokenCode || tokenCode === "0x") {
     throw new Error(`No contract bytecode found at TUSD8_ADDRESS=${TUSD8_ADDRESS}`);
