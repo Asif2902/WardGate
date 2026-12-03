@@ -13,7 +13,7 @@
     <a href="https://wardgate.vercel.app/">Live Web Console</a> ·
     <a href="https://wardgate.vercel.app/#docs">Interactive Animated Docs</a> ·
     <a href="docs/ARCHITECTURE_AND_MCP_GUIDE.md">Complete Architecture &amp; OAuth 2.1 Guide</a> ·
-    <a href="https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b">QDay Explorer</a>
+    <a href="https://explorer-test.qday.info/address/0x6beD228Cf86dB52e787F0b4cdd8101B97Dcc3D6D">QDay Explorer</a>
   </p>
 </div>
 
@@ -121,9 +121,11 @@ Every `executeAgentPayment` call inside `WardGateVaultV2.sol` runs 6 determinist
 
 | Component | Live Address | Deployment Tx / Block |
 |---|---|---|
-| **`WardGateVaultFactory` (V2 Multi-User)** | [`0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`](https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b) | [`0x59a095...574c87`](https://explorer-test.qday.info/tx/0x59a095d879a98dd5abe42243b4f830f3121bcd6ec33f601340a540e112574c87) (`#4436838`) |
-| **`WardGateVaultV2` Implementation** | [`0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`](https://explorer-test.qday.info/address/0x9e39A7e03a34B363debcd12F3472BD3e9eb82336) | [`0x157bb6...ee075a`](https://explorer-test.qday.info/tx/0x157bb66c5387aee7cff2040c49fbc563ce5a575fe3d65734bd7613e150ee075a) (`#4436835`) |
-| **`ERC8004RegistryV2` (Sybil-Hardened)** | [`0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C`](https://explorer-test.qday.info/address/0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C) | [`0x745927...7a0bfa`](https://explorer-test.qday.info/tx/0x74592743530935ff3eb0834b97306eda8129b5718acbb750db25311cf87a0bfa) (`#4703366`) |
+| **`WardGateVaultFactory` (V2 Multi-User + PQ)** | [`0x6beD228Cf86dB52e787F0b4cdd8101B97Dcc3D6D`](https://explorer-test.qday.info/address/0x6beD228Cf86dB52e787F0b4cdd8101B97Dcc3D6D) | [`0x173846...b0af69`](https://explorer-test.qday.info/tx/0x173846bf48ca6515ae74b94ca58eb4038f8a7d803f1079005b2754ee8eb0af69) (`#4775641`) |
+| **`WardGateVaultV2` Implementation (ERC-1967 / UUPS)** | [`0xF53C849951A4a436199c3403EA84386D68a8C773`](https://explorer-test.qday.info/address/0xF53C849951A4a436199c3403EA84386D68a8C773) | [`0xb200bc...df8853`](https://explorer-test.qday.info/tx/0xb200bc4e9d64cd7d33312f60f390b53a3393451d8a610f2f879908a7b6df8853) (`#4775638`) |
+| **`WotsMerkleVerifier` (On-Chain WOTS+/Merkle)** | [`0xeaa4421B37ddEC21a02c2D095E6AA6993463903e`](https://explorer-test.qday.info/address/0xeaa4421B37ddEC21a02c2D095E6AA6993463903e) | [`0xb7c85f...a21111`](https://explorer-test.qday.info/tx/0xb7c85fe439c9680040c7564a4fafc9fb36a729e53e798cdb15a7e7746aa21111) (`#4775628`) |
+| **`WardGateVaultLib` (Policy & PQ Helper Library)** | [`0x0cc49e80e95AE8e039b206366d40C4C9d1C47cBF`](https://explorer-test.qday.info/address/0x0cc49e80e95AE8e039b206366d40C4C9d1C47cBF) | Linked Library (`evmVersion: shanghai`) |
+| **`ERC8004RegistryV2` (Sybil-Hardened + PQ)** | [`0x16054611E7AE8985B58DdDf36F462feF55Eb4FC9`](https://explorer-test.qday.info/address/0x16054611E7AE8985B58DdDf36F462feF55Eb4FC9) | [`0xd265c4...b22676`](https://explorer-test.qday.info/tx/0xd265c41ae5de5007daedf7ab776a6c6b18c51925b691438c3cb62e2931b22676) (`#4775635`) |
 | **`tUSD8` Stablecoin (6 Decimals + EIP-2612 Permit)** | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | Official Testnet Asset |
 | **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) | Canonical Batch Reader |
 | **Testbed Attested Oracle (`92/100`)** | [`0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`](https://explorer-test.qday.info/address/0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE) | Sandbox Reference (`/api/x402/trusted`) |

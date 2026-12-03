@@ -11,6 +11,7 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const ENV_PATH = path.join(ROOT_DIR, ".env");
 const DEPLOYMENTS_DIR = path.join(ROOT_DIR, "deployments");
 const DEPLOYMENT_FILE = path.join(DEPLOYMENTS_DIR, "aevum-v2-44005.json");
+const LOCAL_ADMIN_PQ_FILE = path.join(ROOT_DIR, ".pq-admin-keys.local.json");
 
 const EXPLORER_URL = (process.env.EXPLORER_URL || "https://explorer-test.qday.info").replace(/\/$/, "");
 const TUSD8_ADDRESS = process.env.TUSD8_ADDRESS || "0x456569838f1d43009A91ebA4263147Afd7233483";
@@ -264,7 +265,30 @@ async function main() {
   };
 
   fs.writeFileSync(DEPLOYMENT_FILE, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  fs.writeFileSync(
+    LOCAL_ADMIN_PQ_FILE,
+    JSON.stringify(
+      {
+        warning: "LOCAL DEVICE ONLY — NEVER COMMIT OR UPLOAD TO SERVER",
+        savedAt: new Date().toISOString(),
+        chainId: 44005,
+        deployer: deployer.address,
+        registryV2: {
+          address: registryV2Address,
+          signer: adminRegistrySigner.exportState(),
+        },
+        vaultFactory: {
+          address: vaultFactoryAddress,
+          signer: adminFactorySigner.exportState(),
+        },
+      },
+      null,
+      2
+    ) + "\n",
+    "utf8"
+  );
   console.log(`\nSaved V2+PQ deployment manifest to deployments/aevum-v2-44005.json`);
+  console.log(`Saved device-local admin WOTS+/Merkle state to .pq-admin-keys.local.json (gitignored)`);
 }
 
 main().catch((err) => {

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.pq-admin-keys.local.json
 
 # Dependencies
 node_modules/

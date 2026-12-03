@@ -639,4 +639,17 @@ export class StatefulWotsMerkleSigner {
       `All ${this.tree.leafCount} one-time WOTS+ keys under root ${this.pqRoot} are exhausted. Rotate your post-quantum root.`
     );
   }
+
+  exportState() {
+    return {
+      pqRoot: this.tree.pqRoot,
+      pubSeed: this.tree.pubSeed,
+      secretSeed: this.tree.secretSeed,
+      height: this.tree.height,
+      leafCount: this.tree.leafCount,
+      generation: this.tree.generation,
+      nextLeafIndex: this.nextLeafIndex,
+      boundDigests: Object.fromEntries(this.boundDigests.entries()),
+    };
+  }
 }
