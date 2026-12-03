@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 240" role="img" aria-labelledby="wg-rep-title wg-rep-desc">
+  <title id="wg-rep-title">Sybil-Hardened ERC8004RegistryV2 Bayesian Trust Shield</title>
+  <desc id="wg-rep-desc">Visual comparison of Attested counterparties (anchored at attestedScore, eligible for Auto-Settle above 70) versus Unattested counterparties (mathematically capped at 65/100 so Sybil self-wash attacks always pause safely in Quarantine).</desc>
+  <defs>
+    <style>
+      .bg { fill: #0C0A09; stroke: #292524; stroke-width: 1.5; }
+      .h1 { font: 700 15px 'Inter', system-ui, sans-serif; fill: #FAFAF9; }
+      .sub { font: 500 11.5px 'Inter', system-ui, sans-serif; fill: #A8A29E; }
+      .lbl { font: 600 12px 'Inter', system-ui, sans-serif; fill: #E7E5E4; }
+      .mono { font: 600 11px ui-monospace, 'JetBrains Mono', Consolas, monospace; fill: #D6D3D1; }
+      .bar-bg { fill: #1C1917; stroke: #3F3B38; stroke-width: 1; }
+      @keyframes growGreen {
+        0% { transform: scaleX(0.82); }
+        50% { transform: scaleX(1); }
+        100% { transform: scaleX(0.82); }
+      }
+      @keyframes hitCap {
+        0%, 100% { opacity: 0.75; }
+        50% { opacity: 1; }
+      }
+      .anim-bar { transform-origin: 230px 105px; animation: growGreen 4s ease-in-out infinite; }
+      .anim-cap { animation: hitCap 2.4s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .anim-bar, .anim-cap { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <rect width="920" height="240" rx="16" class="bg"/>
+  <text x="28" y="34" class="h1">ERC8004RegistryV2.sol — Sybil-Hardened Bayesian Reputation &amp; Unattested Cap</text>
+  <text x="28" y="54" class="sub">1-Owner-1-Vote (&ge; 0.05 tUSD8 verified vault settlement) · Unattested entities cap at 65/100 · NFT transfer clears attestation</text>
+
+  <!-- Scale 0..100 (x = 230 .. 730, width = 500px => 5px per point) -->
+  <!-- Policy Floor Line at 70 => x = 230 + 350 = 580 -->
+  <!-- Unattested Cap Line at 65 => x = 230 + 325 = 555 -->
+
+  <!-- Row 1: Attested Oracle (92/100) -->
+  <text x="28" y="114" class="lbl">Attested Oracle</text>
+  <text x="28" y="132" class="mono" fill="#4ADE80">Tier 2 · 92 / 100</text>
+  <rect x="230" y="98" width="500" height="28" rx="8" class="bar-bg"/>
+  <rect x="230" y="98" width="460" height="28" rx="8" fill="#16A34A" class="anim-bar"/>
+  <text x="748" y="117" class="mono" fill="#4ADE80">AUTO-SETTLES (&ge; 70)</text>
+
+  <!-- Row 2: Unattested Endpoint (Capped <= 65/100) -->
+  <text x="28" y="178" class="lbl">Unattested Endpoint</text>
+  <text x="28" y="196" class="mono" fill="#FBBF24">Tier 1 · Capped &le; 65</text>
+  <rect x="230" y="162" width="500" height="28" rx="8" class="bar-bg"/>
+  <rect x="230" y="162" width="325" height="28" rx="8" fill="#D97706" class="anim-cap"/>
+  <text x="748" y="181" class="mono" fill="#FBBF24">QUARANTINED (&lt; 70)</text>
+
+  <!-- Cap 65 Marker -->
+  <line x1="555" y1="84" x2="555" y2="206" stroke="#F59E0B" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="555" y="78" class="mono" fill="#FBBF24" text-anchor="middle">65 Sybil Cap</text>
+
+  <!-- Floor 70 Marker -->
+  <line x1="580" y1="84" x2="580" y2="206" stroke="#818CF8" stroke-width="2.2"/>
+  <text x="618" y="222" class="mono" fill="#A5B4FC" text-anchor="middle">70 Default Auto-Approve Floor</text>
+</svg>

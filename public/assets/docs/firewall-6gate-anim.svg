@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 250" role="img" aria-labelledby="wg-fw-title wg-fw-desc">
+  <title id="wg-fw-title">WardGateVaultV2 6-Gate On-Chain Firewall Pipeline</title>
+  <desc id="wg-fw-desc">Animated sequence showing every AI payment passing through Session and Denylist checks, Cooldown timer, Rolling 24h/7d/30d Caps, Single-Use Task Lock, Intent Hash Verification, and Mode plus ERC-8004 v2 Trust Routing.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0F172A; stroke: #1E293B; stroke-width: 1.5; }
+      .h1 { font: 700 15px 'Inter', system-ui, sans-serif; fill: #F8FAFC; }
+      .sub { font: 500 11.5px 'Inter', system-ui, sans-serif; fill: #94A3B8; }
+      .gate { fill: #1E293B; stroke: #6366F1; stroke-width: 1.5; }
+      .gate-ok { fill: #052E16; stroke: #4ADE80; stroke-width: 1.6; }
+      .num { font: 700 10px ui-monospace, Consolas, monospace; fill: #A5B4FC; text-anchor: middle; }
+      .gt { font: 600 12px 'Inter', system-ui, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .gs { font: 500 10px ui-monospace, Consolas, monospace; fill: #CBD5E1; text-anchor: middle; }
+      .pipe { fill: none; stroke: #4F46E5; stroke-width: 2.2; }
+      @keyframes scanFlow {
+        0% { transform: translateX(0); opacity: 0; }
+        8% { opacity: 1; }
+        90% { transform: translateX(784px); opacity: 1; }
+        100% { transform: translateX(784px); opacity: 0; }
+      }
+      .runner { animation: scanFlow 4.5s linear infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .runner { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <rect width="920" height="250" rx="16" class="bg"/>
+  <text x="28" y="34" class="h1">WardGateVaultV2.sol — 6-Stage Deterministic On-Chain Firewall Pipeline</text>
+  <text x="28" y="54" class="sub">Zero-gas eth_call preflight halts prompt-injection or cap violations before spending gas; valid requests settle or reserve in Quarantine</text>
+
+  <line x1="68" y1="146" x2="852" y2="146" class="pipe"/>
+
+  <g transform="translate(26, 96)">
+    <rect width="126" height="100" rx="10" class="gate"/>
+    <text x="63" y="22" class="num">GATE 01</text>
+    <text x="63" y="44" class="gt">Session &amp; Lists</text>
+    <text x="63" y="64" class="gs">active &amp; !expired</text>
+    <text x="63" y="81" class="gs">Allow / Denylist</text>
+  </g>
+
+  <g transform="translate(172, 96)">
+    <rect width="126" height="100" rx="10" class="gate"/>
+    <text x="63" y="22" class="num">GATE 02</text>
+    <text x="63" y="44" class="gt">Rate Breaker</text>
+    <text x="63" y="64" class="gs">cooldownSeconds</text>
+    <text x="63" y="81" class="gs">Blocks Rapid Loops</text>
+  </g>
+
+  <g transform="translate(318, 96)">
+    <rect width="132" height="100" rx="10" class="gate"/>
+    <text x="66" y="22" class="num">GATE 03</text>
+    <text x="66" y="44" class="gt">4-Tier Budgets</text>
+    <text x="66" y="64" class="gs">maxPerTx · 24h</text>
+    <text x="66" y="81" class="gs">7d · 30d Rolling</text>
+  </g>
+
+  <g transform="translate(470, 96)">
+    <rect width="132" height="100" rx="10" class="gate"/>
+    <text x="66" y="22" class="num">GATE 04</text>
+    <text x="66" y="44" class="gt">Replay &amp; Intent</text>
+    <text x="66" y="64" class="gs">usedTaskIds[id]</text>
+    <text x="66" y="81" class="gs">intentHash Lock</text>
+  </g>
+
+  <g transform="translate(622, 96)">
+    <rect width="132" height="100" rx="10" class="gate"/>
+    <text x="66" y="22" class="num">GATE 05</text>
+    <text x="66" y="44" class="gt">Mode &amp; Trust</text>
+    <text x="66" y="64" class="gs">Auto vs Manual</text>
+    <text x="66" y="81" class="gs">ERC-8004 &ge; 70</text>
+  </g>
+
+  <g transform="translate(774, 96)">
+    <rect width="120" height="100" rx="10" class="gate-ok"/>
+    <text x="60" y="22" class="num" fill="#86EFAC">GATE 06</text>
+    <text x="60" y="44" class="gt">Safe Outcome</text>
+    <text x="60" y="64" class="gs">safeTransfer OR</text>
+    <text x="60" y="81" class="gs">Quarantine Hold</text>
+  </g>
+
+  <circle cx="68" cy="146" r="6" fill="#4ADE80" class="runner"/>
+</svg>

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import http from "node:http";
 import test from "node:test";
 import { network } from "hardhat";
 import { setCustomProviderForTests } from "../lib/chain.js";
@@ -765,5 +767,456 @@ test("multi-user E2E: SIWE isolation, Streamable HTTP MCP, Automatic vs Manual m
 
   const postRevokeMcp = await callMcpRpc(alicePairJson.mcpToken, "tools/list", {});
   assert.equal(postRevokeMcp.status, 401);
+});
+
+test("OAuth 2.1 E2E: Claude.ai & ChatGPT discovery, DCR, CIMD, PKCE S256, form-urlencoded token exchange, refresh rotation, replay revocation & readonly scope", async () => {
+  const { ethers } = hh;
+  const [, alice, bob] = await ethers.getSigners();
+  const factory = await ethers.getContractAt("WardGateVaultFactory", process.env.VAULT_FACTORY_ADDRESS, alice);
+  const [aliceVaultAddr] = await factory.getVaultsByOwner(alice.address);
+  const [bobVaultAddr] = await factory.getVaultsByOwner(bob.address);
+  const aliceVault = await ethers.getContractAt("WardGateVaultV2", aliceVaultAddr, alice);
+
+  const aliceAuth = await signInWithSiwe(alice);
+
+  const makePkce = () => {
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier, "ascii").digest("base64url");
+    return { verifier, challenge };
+  };
+
+  // 1. 401 WWW-Authenticate advertises RFC 9728 resource_metadata + scopes
+  const unauthInit = await fetch(`${baseUrl}/api/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+  });
+  assert.equal(unauthInit.status, 401);
+  const wwwAuth = unauthInit.headers.get("www-authenticate") || "";
+  assert.match(wwwAuth, /resource_metadata=/);
+  assert.ok(wwwAuth.includes(`${baseUrl}/.well-known/oauth-protected-resource`));
+
+  // 2. Protected Resource Metadata (root + /mcp alias) & Authorization Server Metadata (RFC 8414 + OpenID + RFC 9207)
+  const prmRoot = await (await fetch(`${baseUrl}/.well-known/oauth-protected-resource`)).json();
+  assert.deepEqual(prmRoot.authorization_servers, [baseUrl]);
+  assert.ok(prmRoot.scopes_supported.includes("offline_access"));
+
+  const prmAlias = await (await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)).json();
+  assert.equal(prmAlias.resource, `${baseUrl}/mcp`);
+
+  const asMeta = await (await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)).json();
+  assert.equal(asMeta.issuer, baseUrl);
+  assert.equal(asMeta.authorization_endpoint, `${baseUrl}/oauth/authorize`);
+  assert.equal(asMeta.token_endpoint, `${baseUrl}/api/oauth/token`);
+  assert.equal(asMeta.registration_endpoint, `${baseUrl}/api/oauth/register`);
+  assert.equal(asMeta.authorization_response_iss_parameter_supported, true);
+  assert.equal(asMeta.client_id_metadata_document_supported, true);
+  assert.deepEqual(asMeta.code_challenge_methods_supported, ["S256"]);
+
+  const oidcMeta = await (await fetch(`${baseUrl}/.well-known/openid-configuration`)).json();
+  assert.equal(oidcMeta.issuer, baseUrl);
+
+  // 3. Dynamic Client Registration security validation (rejects non-HTTPS non-loopback & fragments)
+  const badDcr1 = await fetch(`${baseUrl}/api/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ redirect_uris: ["http://evil.example.com/callback"] }),
+  });
+  assert.equal(badDcr1.status, 400);
+
+  const badDcr2 = await fetch(`${baseUrl}/api/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ redirect_uris: ["https://claude.ai/api/mcp/auth_callback#frag"] }),
+  });
+  assert.equal(badDcr2.status, 400);
+
+  // Register Claude.ai public PKCE client & ChatGPT confidential client
+  const claudeDcrRes = await fetch(`${baseUrl}/api/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Claude",
+      redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  assert.equal(claudeDcrRes.status, 201);
+  const claudeClient = await claudeDcrRes.json();
+  assert.match(claudeClient.client_id, /^wg_cid_/);
+  assert.equal(claudeClient.client_secret, undefined);
+
+  const chatgptDcrRes = await fetch(`${baseUrl}/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_name: "ChatGPT Connector",
+      redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      token_endpoint_auth_method: "client_secret_basic",
+    }),
+  });
+  assert.equal(chatgptDcrRes.status, 201);
+  const chatgptClient = await chatgptDcrRes.json();
+  assert.match(chatgptClient.client_id, /^wg_cid_/);
+  assert.match(chatgptClient.client_secret, /^wg_csec_/);
+
+  // 4. MCP 2025-11-25 Client ID Metadata Document (CIMD) verification
+  let cimdServerUrl = "";
+  const cimdServer = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        client_id: `${cimdServerUrl}/oauth/client-metadata.json`,
+        client_name: "CIMD Verified Agent",
+        redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      })
+    );
+  });
+  await new Promise((resolve) => cimdServer.listen(0, "127.0.0.1", resolve));
+  cimdServerUrl = `http://127.0.0.1:${cimdServer.address().port}`;
+  try {
+    const cimdPkce = makePkce();
+    const cimdInfoRes = await fetch(
+      `${baseUrl}/api/oauth/client-info?` +
+        new URLSearchParams({
+          client_id: `${cimdServerUrl}/oauth/client-metadata.json`,
+          redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+          response_type: "code",
+          code_challenge: cimdPkce.challenge,
+          code_challenge_method: "S256",
+        }).toString()
+    );
+    const cimdInfo = await cimdInfoRes.json();
+    assert.equal(cimdInfoRes.status, 200);
+    assert.equal(cimdInfo.ok, true);
+    assert.equal(cimdInfo.client.registrationSource, "cimd");
+
+    // Unlisted redirect_uri in CIMD MUST be rejected
+    const badCimdRedirect = await fetch(
+      `${baseUrl}/api/oauth/client-info?` +
+        new URLSearchParams({
+          client_id: `${cimdServerUrl}/oauth/client-metadata.json`,
+          redirect_uri: "https://evil.example/steal",
+          response_type: "code",
+          code_challenge: cimdPkce.challenge,
+          code_challenge_method: "S256",
+        }).toString()
+    );
+    assert.equal(badCimdRedirect.status, 400);
+  } finally {
+    await new Promise((resolve) => cimdServer.close(resolve));
+  }
+
+  // 5. Authorize a fresh zero-gas session key on Alice's vault for OAuth grants
+  const oauthSessionWallet = ethers.Wallet.createRandom();
+  const expiresAt = BigInt((await hh.ethers.provider.getBlock("latest")).timestamp + 7 * 86400);
+  await (
+    await aliceVault.configureSession({
+      sessionKey: oauthSessionWallet.address,
+      expiresAt,
+      cooldownSeconds: 0n,
+      minReputationScore: 70,
+      maxPerTx: 2_000_000n,
+      autoApproveMaxTx: 1_000_000n,
+      dailyCap: 5_000_000n,
+      weeklyCap: 15_000_000n,
+      monthlyCap: 40_000_000n,
+      allowlistOnly: false,
+      requirePreApprovedIntent: false,
+    })
+  ).wait();
+
+  // Cross-vault OAuth approval attempt (Alice trying to bind Bob's vault) MUST fail with 403
+  const pkceCross = makePkce();
+  const crossApprove = await fetch(`${baseUrl}/api/oauth/approve`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": aliceAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      decision: "approve",
+      client_id: claudeClient.client_id,
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: pkceCross.challenge,
+      code_challenge_method: "S256",
+      vaultAddress: bobVaultAddr,
+      sessionKeyAddress: oauthSessionWallet.address,
+      sessionPrivateKey: oauthSessionWallet.privateKey,
+    }),
+  });
+  assert.equal(crossApprove.status, 403);
+
+  // 6. Test PKCE mismatch rejection + Auth Code single-use replay family revocation
+  const pkceReplayTest = makePkce();
+  const approveCodeB = await (
+    await fetch(`${baseUrl}/api/oauth/approve`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-WardGate-Session": aliceAuth.sessionToken,
+      },
+      body: JSON.stringify({
+        decision: "approve",
+        client_id: claudeClient.client_id,
+        redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+        code_challenge: pkceReplayTest.challenge,
+        code_challenge_method: "S256",
+        state: "claude_state_123",
+        scope: "vault:read payment:request x402:fetch",
+        resource: `${baseUrl}/api/mcp`,
+        vaultAddress: aliceVaultAddr,
+        sessionKeyAddress: oauthSessionWallet.address,
+        sessionPrivateKey: oauthSessionWallet.privateKey,
+        agentName: "Claude Web OAuth",
+      }),
+    })
+  ).json();
+  assert.equal(approveCodeB.ok, true);
+  const cbUrlB = new URL(approveCodeB.redirectUrl);
+  assert.equal(cbUrlB.origin + cbUrlB.pathname, "https://claude.ai/api/mcp/auth_callback");
+  assert.equal(cbUrlB.searchParams.get("state"), "claude_state_123");
+  assert.equal(cbUrlB.searchParams.get("iss"), baseUrl); // RFC 9207 issuer identification!
+  const codeB = cbUrlB.searchParams.get("code");
+
+  // Redeem codeB via application/x-www-form-urlencoded (exact format sent by Claude.ai & ChatGPT)
+  const tokResB = await fetch(`${baseUrl}/api/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: codeB,
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      client_id: claudeClient.client_id,
+      code_verifier: pkceReplayTest.verifier,
+    }).toString(),
+  });
+  assert.equal(tokResB.status, 200);
+  const tokB = await tokResB.json();
+  assert.match(tokB.access_token, /^wg_oat_/);
+
+  // Replaying already-consumed codeB MUST fail with 400 invalid_grant AND revoke tokB.access_token!
+  const replayCodeB = await fetch(`${baseUrl}/api/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: codeB,
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      client_id: claudeClient.client_id,
+      code_verifier: pkceReplayTest.verifier,
+    }).toString(),
+  });
+  assert.equal(replayCodeB.status, 400);
+  const postCodeReplayMcp = await callMcpRpc(tokB.access_token, "tools/list", {});
+  assert.equal(postCodeReplayMcp.status, 401);
+
+  // 7. Full ChatGPT OAuth 2.1 Confidential Flow: Basic Auth + Live x402 Payment + Refresh Rotation + Refresh Replay Detection
+  const pkceGpt = makePkce();
+  const approveGpt = await (
+    await fetch(`${baseUrl}/api/oauth/approve`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-WardGate-Session": aliceAuth.sessionToken,
+      },
+      body: JSON.stringify({
+        decision: "approve",
+        client_id: chatgptClient.client_id,
+        redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+        code_challenge: pkceGpt.challenge,
+        code_challenge_method: "S256",
+        state: "oauth__gpt_abc",
+        scope: "mcp:tools offline_access",
+        resource: `${baseUrl}/api/mcp`,
+        vaultAddress: aliceVaultAddr,
+        sessionKeyAddress: oauthSessionWallet.address,
+        sessionPrivateKey: oauthSessionWallet.privateKey,
+        agentName: "ChatGPT Connector",
+      }),
+    })
+  ).json();
+  const codeGpt = new URL(approveGpt.redirectUrl).searchParams.get("code");
+  const basicHeader = `Basic ${Buffer.from(
+    `${encodeURIComponent(chatgptClient.client_id)}:${encodeURIComponent(chatgptClient.client_secret)}`
+  ).toString("base64")}`;
+
+  // Wrong client_secret MUST fail with 401 without burning the code
+  const wrongSecRes = await fetch(`${baseUrl}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: `Basic ${Buffer.from(`${chatgptClient.client_id}:wrong_secret`).toString("base64")}`,
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: codeGpt,
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+      code_verifier: pkceGpt.verifier,
+    }).toString(),
+  });
+  assert.equal(wrongSecRes.status, 401);
+
+  // Valid Basic Auth + PKCE S256 exchange
+  const gptTok1Res = await fetch(`${baseUrl}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: basicHeader,
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: codeGpt,
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+      code_verifier: pkceGpt.verifier,
+      resource: `${baseUrl}/api/mcp`,
+    }).toString(),
+  });
+  assert.equal(gptTok1Res.status, 200);
+  const gptTok1 = await gptTok1Res.json();
+  assert.match(gptTok1.access_token, /^wg_oat_/);
+  assert.match(gptTok1.refresh_token, /^wg_ort_/);
+  assert.match(gptTok1.scope, /offline_access/);
+
+  // Execute MCP 2025-11-25 initialize, tools/list (with annotations), and live wardgate_fetch_x402 settlement via OAuth token!
+  const gptInit = await callMcpRpc(gptTok1.access_token, "initialize", {
+    protocolVersion: "2025-11-25",
+  });
+  assert.equal(gptInit.status, 200);
+  assert.equal(gptInit.json.result.protocolVersion, "2025-11-25");
+
+  const gptTools = await callMcpRpc(gptTok1.access_token, "tools/list", {});
+  assert.equal(gptTools.json.result.tools.length, 6);
+  assert.equal(gptTools.json.result.tools[0].annotations.readOnlyHint, true);
+
+  const gptX402 = await callMcpRpc(gptTok1.access_token, "tools/call", {
+    name: "wardgate_fetch_x402",
+    arguments: {
+      url: "/api/x402/trusted",
+      reason: "ChatGPT OAuth 2.1 live x402 oracle fetch",
+      maxAmountTusd8: "0.50",
+    },
+  });
+  const gptX402Parsed = JSON.parse(gptX402.json.result.content[0].text);
+  assert.equal(gptX402Parsed.status, 200);
+  assert.equal(gptX402Parsed.outcome, "settled_and_unlocked");
+
+  // Rotate via grant_type=refresh_token -> new token works on /mcp alias, old access_token is invalidated!
+  const gptTok2Res = await fetch(`${baseUrl}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: basicHeader,
+    },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: gptTok1.refresh_token,
+    }).toString(),
+  });
+  assert.equal(gptTok2Res.status, 200);
+  const gptTok2 = await gptTok2Res.json();
+  assert.notEqual(gptTok2.access_token, gptTok1.access_token);
+  assert.notEqual(gptTok2.refresh_token, gptTok1.refresh_token);
+
+  const oldAccessCheck = await callMcpRpc(gptTok1.access_token, "tools/list", {});
+  assert.equal(oldAccessCheck.status, 401);
+
+  const mcpAliasRes = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${gptTok2.access_token}`,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "wardgate_get_vault_status", arguments: {} },
+    }),
+  });
+  assert.equal(mcpAliasRes.status, 200);
+  const aliasStatus = JSON.parse((await mcpAliasRes.json()).result.content[0].text);
+  assert.equal(aliasStatus.vaultAddress.toLowerCase(), aliceVaultAddr.toLowerCase());
+
+  // Replaying already-rotated gptTok1.refresh_token MUST revoke the entire grant family!
+  const replayRefresh = await fetch(`${baseUrl}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: basicHeader,
+    },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: gptTok1.refresh_token,
+    }).toString(),
+  });
+  assert.equal(replayRefresh.status, 400);
+  const revokedAfterReplay = await callMcpRpc(gptTok2.access_token, "tools/list", {});
+  assert.equal(revokedAfterReplay.status, 401);
+
+  // 8. Read-only OAuth scope enforcement (`scopeMode: "readonly"`)
+  const pkceRo = makePkce();
+  const approveRo = await (
+    await fetch(`${baseUrl}/api/oauth/approve`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-WardGate-Session": aliceAuth.sessionToken,
+      },
+      body: JSON.stringify({
+        decision: "approve",
+        client_id: "wardgate-mcp-public",
+        redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+        code_challenge: pkceRo.challenge,
+        code_challenge_method: "S256",
+        scopeMode: "readonly",
+        vaultAddress: aliceVaultAddr,
+        sessionKeyAddress: oauthSessionWallet.address,
+        sessionPrivateKey: oauthSessionWallet.privateKey,
+        agentName: "Claude Read-Only",
+      }),
+    })
+  ).json();
+  const codeRo = new URL(approveRo.redirectUrl).searchParams.get("code");
+  const roTok = await (
+    await fetch(`${baseUrl}/api/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: codeRo,
+        redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+        client_id: "wardgate-mcp-public",
+        code_verifier: pkceRo.verifier,
+      }).toString(),
+    })
+  ).json();
+
+  const roStatusCall = await callMcpRpc(roTok.access_token, "tools/call", {
+    name: "wardgate_get_vault_status",
+    arguments: {},
+  });
+  assert.equal(roStatusCall.json.result.isError, false);
+
+  const roBlockedPay = await callMcpRpc(roTok.access_token, "tools/call", {
+    name: "wardgate_request_payment",
+    arguments: {
+      recipient: process.env.TRUSTED_MERCHANT_ADDRESS,
+      amountTusd8: "0.10",
+      reason: "Should fail under readonly OAuth scope",
+    },
+  });
+  assert.equal(roBlockedPay.json.result.isError, true);
+  assert.match(roBlockedPay.json.result.content[0].text, /lacks required scope 'payment:request'/);
+
+  // RFC 7009 token revocation endpoint immediately invalidates roTok
+  const rfcRevoke = await fetch(`${baseUrl}/api/oauth/revoke`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: roTok.access_token }).toString(),
+  });
+  assert.equal(rfcRevoke.status, 200);
+  const afterRfcRevoke = await callMcpRpc(roTok.access_token, "tools/list", {});
+  assert.equal(afterRfcRevoke.status, 401);
 });
 });

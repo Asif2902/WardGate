@@ -889,21 +889,22 @@
   transition: color var(--dur-fast) var(--ease-out);
 }
 
-.wg-subtab:hover:not(.is-active) {
+.wg-subtab:hover:not([aria-selected="true"]) {
   color: var(--text);
 }
 
+.wg-subtab[aria-selected="true"],
 .wg-subtab.is-active {
   color: var(--accent);
 }
 
+.wg-subtab[aria-selected="true"]::after,
 .wg-subtab.is-active::after {
   content: "";
   position: absolute;
   inset-inline: 0;
   inset-block-end: -1px;
-  block-size: 2px;
-  background-color: var(--accent);
+  border-block-end: 2px solid var(--accent);
 }
 
 .wg-two-col {
@@ -1476,6 +1477,10 @@
   .wg-anim-blocked { animation: wg-flow-stop 3.6s ease-in-out infinite; }
   .wg-anim-branch-ok { animation: wg-branch-up 4.2s ease-in-out infinite; }
   .wg-anim-branch-warn { animation: wg-branch-down 4.2s ease-in-out 2.1s infinite; }
+  .wg-anim-oauth-top { animation: wg-oauth-lane 4.4s ease-in-out infinite; }
+  .wg-anim-oauth-bot { animation: wg-oauth-lane 4.4s ease-in-out 2.2s infinite; }
+  .wg-anim-x402-req { animation: wg-x402-roundtrip 4.8s ease-in-out infinite; }
+  .wg-anim-pulse-ring { animation: wg-node-glow 3.2s ease-in-out infinite; }
   .wg-anim-clock {
     transform-box: view-box;
     transform-origin: 90px 80px;
@@ -1486,6 +1491,27 @@
 
 [data-motion-paused="true"] * {
   animation-play-state: paused !important;
+}
+
+@keyframes wg-oauth-lane {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 1; }
+  88% { transform: translateX(352px); opacity: 1; }
+  100% { transform: translateX(352px); opacity: 0; }
+}
+
+@keyframes wg-x402-roundtrip {
+  0% { transform: translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  45% { transform: translateX(370px); opacity: 1; }
+  55% { transform: translateX(370px); opacity: 1; }
+  90% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(0); opacity: 0; }
+}
+
+@keyframes wg-node-glow {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 
 @keyframes wg-flow-x {
@@ -1747,4 +1773,167 @@
   color: var(--text-3);
   margin-block-start: 2px;
   overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   9. Dual MCP Authenticator Cards, Web3 OAuth 2.1 Consent & Docs Gallery
+   ========================================================================== */
+.wg-mcp-tabpanel {
+  padding-block-start: var(--space-4);
+}
+
+.wg-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (width < 680px) {
+  .wg-platform-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-platform-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+}
+
+.wg-platform-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.wg-platform-box__steps {
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-2);
+}
+
+.wg-oauth-wrap {
+  max-inline-size: 680px;
+  inline-size: 100%;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wg-oauth-client-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--info-border);
+  background-color: var(--info-soft);
+}
+
+.wg-scope-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.wg-scope-fieldset legend {
+  padding-inline: var(--space-2);
+  font-size: var(--text-helper);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wg-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.wg-radio-option input[type="radio"] {
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 3px;
+  accent-color: var(--accent);
+  flex: none;
+  cursor: pointer;
+}
+
+.wg-radio-option__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-radio-option__title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.wg-radio-option__desc {
+  font-size: var(--text-helper);
+  color: var(--text-2);
+}
+
+/* Annotated Documentation Screenshot Figures */
+.wg-doc-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (width < 720px) {
+  .wg-doc-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wg-doc-figure {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-doc-figure--wide {
+  grid-column: 1 / -1;
+}
+
+.wg-doc-figure img {
+  inline-size: 100%;
+  block-size: auto;
+  border-block-end: 1px solid var(--border);
+  background-color: var(--surface-2);
+}
+
+.wg-doc-figcaption {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-helper);
+  line-height: var(--lh-helper);
+  color: var(--text-2);
+}
+
+.wg-doc-figcaption strong {
+  color: var(--text);
+  font-weight: 600;
 }

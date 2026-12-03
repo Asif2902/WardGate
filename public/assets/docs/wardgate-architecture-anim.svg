@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" role="img" aria-labelledby="wg-arch-title wg-arch-desc">
+  <title id="wg-arch-title">WardGate v2 End-to-End Non-Custodial Architecture</title>
+  <desc id="wg-arch-desc">Animated diagram showing Web3 wallets and AI agents (Claude, ChatGPT, Cursor) interacting through WardGate's split-secret MCP gateway, isolated EIP-1167 smart vaults, and Sybil-hardened ERC-8004 v2 registry on QDay Aevum Testnet (Chain 44005).</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#131126"/>
+    </linearGradient>
+    <linearGradient id="accentBox" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="100%" stop-color="#17153B"/>
+    </linearGradient>
+    <style>
+      .title { font: 700 15px 'Inter', system-ui, -apple-system, sans-serif; fill: #F8FAFC; }
+      .subtitle { font: 500 11.5px 'Inter', system-ui, -apple-system, sans-serif; fill: #94A3B8; }
+      .node-h { font: 600 13px 'Inter', system-ui, -apple-system, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .node-s { font: 500 10.5px ui-monospace, 'JetBrains Mono', Consolas, monospace; fill: #CBD5E1; text-anchor: middle; }
+      .node-m { font: 500 10px 'Inter', system-ui, sans-serif; fill: #94A3B8; text-anchor: middle; }
+      .pill { font: 600 10px ui-monospace, Consolas, monospace; fill: #A5B4FC; }
+      .box { fill: #1E293B; stroke: #334155; stroke-width: 1.5; }
+      .box-accent { fill: url(#accentBox); stroke: #818CF8; stroke-width: 1.75; }
+      .box-green { fill: #052E16; stroke: #4ADE80; stroke-width: 1.6; }
+      .box-amber { fill: #3B1D06; stroke: #FBBF24; stroke-width: 1.6; }
+      .track { fill: none; stroke: #475569; stroke-width: 1.75; stroke-dasharray: 5 4; }
+      .track-solid { fill: none; stroke: #6366F1; stroke-width: 2; }
+      .track-green { fill: none; stroke: #22C55E; stroke-width: 2; }
+      .track-amber { fill: none; stroke: #F59E0B; stroke-width: 2; }
+      @keyframes packetA {
+        0% { transform: translate(0, 0); opacity: 0; }
+        10% { opacity: 1; }
+        45% { transform: translate(210px, 0); opacity: 1; }
+        88% { transform: translate(450px, 0); opacity: 1; }
+        100% { transform: translate(450px, 0); opacity: 0; }
+      }
+      @keyframes settleUp {
+        0%, 40% { transform: translate(0, 0); opacity: 0; }
+        50% { opacity: 1; }
+        90% { transform: translate(198px, -56px); opacity: 1; }
+        100% { transform: translate(198px, -56px); opacity: 0; }
+      }
+      @keyframes holdDown {
+        0%, 45% { transform: translate(0, 0); opacity: 0; }
+        55% { opacity: 1; }
+        92% { transform: translate(198px, 60px); opacity: 1; }
+        100% { transform: translate(198px, 60px); opacity: 0; }
+      }
+      @keyframes ownerPulse {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      .pkt-mcp { animation: packetA 4.2s ease-in-out infinite; }
+      .pkt-ok { animation: settleUp 4.2s ease-in-out infinite; }
+      .pkt-hold { animation: holdDown 4.2s ease-in-out 2.1s infinite; }
+      .pulse-ring { animation: ownerPulse 2.8s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .pkt-mcp, .pkt-ok, .pkt-hold, .pulse-ring { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <rect width="920" height="340" rx="16" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5"/>
+
+  <text x="28" y="34" class="title">WardGate v2 — Multi-User Non-Custodial AI Payment Firewall &amp; Dual MCP Architecture</text>
+  <text x="28" y="54" class="subtitle">QDay Aevum Testnet (Chain ID 44005) · 6-Decimal tUSD8 + EIP-2612 Permit · Split-Secret OAuth 2.1 &amp; Bearer MCP</text>
+
+  <!-- Connector Tracks -->
+  <path d="M 192 178 L 404 178" class="track-solid"/>
+  <path d="M 404 178 L 642 178" class="track-solid"/>
+  <path d="M 555 246 L 555 274" class="track"/>
+  <path d="M 108 112 L 108 82 L 555 82 L 555 124" class="track"/>
+  <path d="M 642 162 C 694 162, 704 122, 742 122" class="track-green"/>
+  <path d="M 642 194 C 694 194, 704 238, 742 238" class="track-amber"/>
+
+  <!-- Node 1: AI Agents (Claude / ChatGPT / Cursor) -->
+  <g transform="translate(24, 126)">
+    <rect width="168" height="104" rx="12" class="box"/>
+    <text x="84" y="28" class="node-h">AI Host / Agent</text>
+    <text x="84" y="48" class="node-s">Claude.ai · ChatGPT.com</text>
+    <text x="84" y="65" class="node-s">Cursor · Antigravity</text>
+    <text x="84" y="86" class="node-m">OAuth 2.1 PKCE or Bearer</text>
+  </g>
+
+  <!-- Owner Wallet Badge on Top -->
+  <g transform="translate(30, 66)">
+    <rect width="184" height="34" rx="8" fill="#172554" stroke="#3B82F6" stroke-width="1.2" class="pulse-ring"/>
+    <text x="92" y="21" class="node-s">Owner Wallet (EIP-6963)</text>
+  </g>
+  <text x="340" y="76" class="pill">createVault · depositWithPermit · setPaymentMode · approveQuarantined</text>
+
+  <!-- Node 2: Stateless MCP & OAuth Gateway -->
+  <g transform="translate(234, 126)">
+    <rect width="170" height="104" rx="12" class="box-accent"/>
+    <text x="85" y="28" class="node-h">MCP + OAuth Server</text>
+    <text x="85" y="48" class="node-s">POST /api/mcp</text>
+    <text x="85" y="65" class="node-s">HKDF + AES-256-GCM</text>
+    <text x="85" y="86" class="node-m">Zero-gas EIP-712 Relayer</text>
+  </g>
+
+  <!-- Node 3: Personal WardGateVaultV2 Clone -->
+  <g transform="translate(468, 124)">
+    <rect width="174" height="108" rx="12" class="box-accent"/>
+    <text x="87" y="28" class="node-h">WardGateVaultV2</text>
+    <text x="87" y="48" class="node-s">Isolated EIP-1167 Clone</text>
+    <text x="87" y="65" class="node-s">24h / 7d / 30d Caps</text>
+    <text x="87" y="86" class="node-m">Auto vs Manual Mode</text>
+  </g>
+
+  <!-- Node 4: ERC8004RegistryV2 -->
+  <g transform="translate(462, 268)">
+    <rect width="186" height="54" rx="10" class="box"/>
+    <text x="93" y="24" class="node-h">ERC8004RegistryV2</text>
+    <text x="93" y="42" class="node-s">Bayesian Trust · Cap &le; 65</text>
+  </g>
+
+  <!-- Node 5A: Instant Settlement -->
+  <g transform="translate(742, 90)">
+    <rect width="154" height="68" rx="10" class="box-green"/>
+    <text x="77" y="26" class="node-h">Instant Settle</text>
+    <text x="77" y="44" class="node-s">tUSD8 + x402 Proof</text>
+    <text x="77" y="59" class="node-m">Auto + Score &ge; 70</text>
+  </g>
+
+  <!-- Node 5B: Quarantine Escrow -->
+  <g transform="translate(742, 204)">
+    <rect width="154" height="68" rx="10" class="box-amber"/>
+    <text x="77" y="26" class="node-h">Quarantine Queue</text>
+    <text x="77" y="44" class="node-s">0 tUSD8 Leaves Vault</text>
+    <text x="77" y="59" class="node-m">Manual or Low Trust</text>
+  </g>
+
+  <!-- Animated Packets -->
+  <circle cx="192" cy="178" r="6" fill="#818CF8" class="pkt-mcp"/>
+  <circle cx="544" cy="178" r="5.5" fill="#4ADE80" class="pkt-ok"/>
+  <circle cx="544" cy="178" r="5.5" fill="#FBBF24" class="pkt-hold"/>
+</svg>

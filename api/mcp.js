@@ -1,9 +1,11 @@
 import { ethers } from "ethers";
 import {
+  extractOAuthRootSecret,
   sha256Hex,
   unwrapSessionPrivateKey,
 } from "../lib/crypto-envelope.js";
 import {
+  findActiveAgentByOAuthAccessTokenHash,
   findActiveAgentByTokenHash,
   touchAgentLastUsed,
 } from "../lib/db.js";
@@ -48,7 +50,45 @@ function extractBearerToken(req) {
   const auth = req.headers?.authorization || req.headers?.Authorization || "";
   if (typeof auth !== "string" || !auth.startsWith("Bearer ")) return null;
   const token = auth.slice(7).trim();
-  return token.startsWith("wg_mcp_") ? token : null;
+  return token.length > 0 ? token : null;
+}
+
+async function authenticateMcpBearer(rawToken) {
+  if (!rawToken) return null;
+
+  // Authenticator 1: Static Bearer Token (`wg_mcp_...`) for Cursor / Claude Code / Antigravity / VS Code
+  if (rawToken.startsWith("wg_mcp_")) {
+    const agent = await findActiveAgentByTokenHash(sha256Hex(rawToken));
+    if (!agent) return null;
+    return { agent, unwrapSecret: rawToken, authType: "bearer" };
+  }
+
+  // Authenticator 2: OAuth 2.1 Rotating Access Token (`wg_oat_...`) for Claude.ai & ChatGPT Web Connectors
+  if (rawToken.startsWith("wg_oat_")) {
+    const rootSecret = extractOAuthRootSecret(rawToken);
+    if (!rootSecret) return null;
+    const agent = await findActiveAgentByOAuthAccessTokenHash(sha256Hex(rawToken));
+    if (!agent) return null;
+    return { agent, unwrapSecret: rootSecret, authType: "oauth" };
+  }
+
+  return null;
+}
+
+function buildWwwAuthenticateHeader(baseUrl, resourcePath = "/api/mcp", errorCode = null) {
+  const metadataPath =
+    resourcePath === "/mcp"
+      ? `${baseUrl}/.well-known/oauth-protected-resource/mcp`
+      : `${baseUrl}/.well-known/oauth-protected-resource`;
+  const parts = [
+    `Bearer realm="WardGate MCP"`,
+    `resource_metadata="${metadataPath}"`,
+    `scope="vault:read payment:request x402:fetch"`,
+  ];
+  if (errorCode) {
+    parts.push(`error="${errorCode}"`);
+  }
+  return parts.join(", ");
 }
 
 async function parseRequestJsonBody(req) {
@@ -234,38 +274,72 @@ export default async function handler(req, res) {
 
   try {
     const baseUrl = resolveBaseUrl(req);
+    const reqUrlStr = String(req.url || "");
+    const reqPathClean = reqUrlStr.split("?")[0];
+    const effectiveResourcePath =
+      req.query?.resourcePath === "mcp" ||
+      reqPathClean === "/mcp" ||
+      reqPathClean.endsWith("/oauth-protected-resource/mcp")
+        ? "/mcp"
+        : "/api/mcp";
+
     const isWellKnown =
       req.query?.wellKnown === "oauth-protected-resource" ||
-      String(req.url || "").includes("oauth-protected-resource");
+      reqUrlStr.includes("oauth-protected-resource");
 
     if (isWellKnown) {
       return res.status(200).json({
-        resource: `${baseUrl}/api/mcp`,
+        resource: `${baseUrl}${effectiveResourcePath}`,
+        authorization_servers: [baseUrl],
         bearer_methods_supported: ["header"],
-        scopes_supported: ["vault:read", "payment:request", "x402:fetch"],
-        resource_documentation: `${baseUrl}/`,
+        scopes_supported: [
+          "vault:read",
+          "payment:request",
+          "x402:fetch",
+          "mcp:tools",
+          "offline_access",
+        ],
+        resource_documentation: `${baseUrl}/#docs`,
       });
     }
 
+    const rawToken = extractBearerToken(req);
+
     // Public discovery response on unauthenticated GET when Accept does not demand SSE stream
-    if (req.method === "GET" && !extractBearerToken(req)) {
+    if (req.method === "GET" && !rawToken) {
       const accept = String(req.headers?.accept || "");
       if (accept.includes("text/event-stream")) {
         res.setHeader(
           "WWW-Authenticate",
-          `Bearer realm="WardGate MCP", resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`
+          buildWwwAuthenticateHeader(baseUrl, effectiveResourcePath)
         );
-        return res.status(401).json({ error: "Missing or invalid WardGate MCP Bearer token." });
+        return res.status(401).json({ error: "Authentication required for WardGate MCP." });
       }
       return res.status(200).json({
         protocol: "Model Context Protocol (Streamable HTTP)",
         protocolVersion: DEFAULT_PROTOCOL_VERSION,
         supportedProtocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
         server: "wardgate-mcp-firewall",
-        version: "2.0.0",
+        version: "2.1.0",
         endpoint: `${baseUrl}/api/mcp`,
-        authentication: "Authorization: Bearer wg_mcp_<token>",
-        tools: MCP_TOOL_DEFINITIONS.map((t) => ({ name: t.name, description: t.description })),
+        authenticators: [
+          {
+            type: "oauth2.1",
+            clients: ["Claude.ai Web Connectors", "ChatGPT Web Connectors", "MCP 2025-11-25 Clients"],
+            protectedResourceMetadata: `${baseUrl}/.well-known/oauth-protected-resource`,
+            authorizationServerMetadata: `${baseUrl}/.well-known/oauth-authorization-server`,
+          },
+          {
+            type: "bearer",
+            clients: ["Cursor", "Claude Code", "Antigravity", "Windsurf", "VS Code"],
+            header: "Authorization: Bearer wg_mcp_<token>",
+          },
+        ],
+        tools: MCP_TOOL_DEFINITIONS.map((t) => ({
+          name: t.name,
+          title: t.title,
+          description: t.description,
+        })),
       });
     }
 
@@ -273,26 +347,35 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
 
-    const rawToken = extractBearerToken(req);
     if (!rawToken) {
-      res.setHeader("WWW-Authenticate", `Bearer realm="WardGate MCP"`);
+      res.setHeader(
+        "WWW-Authenticate",
+        buildWwwAuthenticateHeader(baseUrl, effectiveResourcePath)
+      );
       return res.status(401).json({
         jsonrpc: "2.0",
         id: null,
-        error: { code: -32001, message: "Unauthorized: Provide Authorization: Bearer wg_mcp_<token>." },
+        error: {
+          code: -32001,
+          message:
+            "Unauthorized: Authenticate via OAuth 2.1 (/.well-known/oauth-protected-resource) or provide Authorization: Bearer wg_mcp_<token>.",
+        },
       });
     }
 
-    const tokenHash = sha256Hex(rawToken);
-    const agent = await findActiveAgentByTokenHash(tokenHash);
-    if (!agent) {
-      res.setHeader("WWW-Authenticate", `Bearer realm="WardGate MCP", error="invalid_token"`);
+    const authResolved = await authenticateMcpBearer(rawToken);
+    if (!authResolved) {
+      res.setHeader(
+        "WWW-Authenticate",
+        buildWwwAuthenticateHeader(baseUrl, effectiveResourcePath, "invalid_token")
+      );
       return res.status(401).json({
         jsonrpc: "2.0",
         id: null,
         error: { code: -32001, message: "Unauthorized: MCP token is invalid, expired, or revoked." },
       });
     }
+    const { agent, unwrapSecret } = authResolved;
 
     if (req.method === "GET") {
       // Stateless Streamable HTTP server returns 405 with Allow header for standalone GET SSE per MCP spec
@@ -310,9 +393,13 @@ export default async function handler(req, res) {
     let sessionWallet = null;
     if (agent.custodyMode === "envelope" && agent.envelope) {
       try {
-        const unwrappedKey = unwrapSessionPrivateKey(agent.envelope, rawToken, agent.vaultAddress);
+        const unwrappedKey = unwrapSessionPrivateKey(agent.envelope, unwrapSecret, agent.vaultAddress);
         sessionWallet = new ethers.Wallet(unwrappedKey);
       } catch {
+        res.setHeader(
+          "WWW-Authenticate",
+          buildWwwAuthenticateHeader(baseUrl, effectiveResourcePath, "invalid_token")
+        );
         return res.status(401).json({
           jsonrpc: "2.0",
           id: null,

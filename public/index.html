@@ -1275,121 +1275,260 @@
           </section>
 
           <!-- ===============================================================
-               PAGE 3: AI AGENTS & STREAMABLE HTTP MCP
+               PAGE 3: AI AGENTS & STREAMABLE HTTP MCP (DUAL AUTHENTICATOR)
                =============================================================== -->
           <section class="wg-view" id="view-mcp" hidden>
             <div class="wg-mcp-grid">
-              <!-- Guided MCP Pairing Form -->
+              <!-- Dual Authenticator MCP Pairing Card -->
               <div class="wg-card">
                 <div class="wg-card__title-group">
-                  <h3>Connect AI agent via MCP</h3>
+                  <h3>Connect AI agents via Dual MCP Authenticator</h3>
                   <p class="wg-card__desc">
-                    Pair Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP agents to your personal vault. Your wallet key never leaves your extension; scoped session keys use split-secret <code class="wg-inline-code">HKDF-SHA256 + AES-256-GCM</code> wrapping.
+                    Supports both <strong>OAuth 2.1 + PKCE</strong> for web connectors (<strong>Claude.ai</strong> &amp; <strong>ChatGPT.com</strong>) and <strong>Static Bearer Tokens</strong> (<code class="wg-inline-code">wg_mcp_…</code>) for desktop IDEs &amp; CLIs—all backed by split-secret <code class="wg-inline-code">HKDF-SHA256 + AES-256-GCM</code> session wrapping.
                   </p>
                 </div>
 
-                <form id="form-connect-mcp" class="wg-form" novalidate>
-                  <div class="wg-form-grid-2">
+                <div class="wg-subtabs" role="tablist" aria-label="MCP authenticator modes">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-mcp-oauth"
+                    class="wg-subtab is-active"
+                    data-mcp-tab="oauth"
+                    aria-selected="true"
+                  >
+                    Claude &amp; ChatGPT (OAuth 2.1)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-mcp-bearer"
+                    class="wg-subtab"
+                    data-mcp-tab="bearer"
+                    aria-selected="false"
+                  >
+                    Cursor &amp; CLI (Bearer Token)
+                  </button>
+                </div>
+
+                <!-- Tab Panel 1: OAuth 2.1 Authenticator for Claude.ai & ChatGPT Web -->
+                <div role="tabpanel" id="mcp-panel-oauth" aria-labelledby="tab-mcp-oauth">
+                  <div class="wg-mcp-tabpanel wg-form">
                     <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-name">Agent name</label>
-                      <input
-                        id="input-mcp-name"
-                        class="wg-input"
-                        type="text"
-                        required
-                        value="Cursor / Claude MCP Agent"
-                        aria-describedby="mcp-name-hint"
-                        data-error="mcp-name-error"
-                      />
-                      <span id="mcp-name-hint" class="wg-helper">Shown in Pending Approvals and logs.</span>
-                      <span id="mcp-name-error" class="wg-error-text">
-                        <span data-icon="alertTriangle" data-size="14"></span>
-                        <span>Enter an agent name.</span>
+                      <div class="wg-label-row">
+                        <label class="wg-label" for="input-oauth-mcp-url">Remote Streamable HTTP MCP URL</label>
+                        <span class="wg-badge wg-badge--info">
+                          <span class="wg-badge__dot" aria-hidden="true"></span>
+                          <span>OAuth 2.1 · PKCE S256 · RFC 9728 / 9207</span>
+                        </span>
+                      </div>
+                      <div class="wg-input-action-row">
+                        <input
+                          id="input-oauth-mcp-url"
+                          class="wg-input wg-input--mono wg-flex-1"
+                          type="text"
+                          readonly
+                          value="https://wardgate.vercel.app/api/mcp"
+                        />
+                        <button type="button" id="btn-copy-oauth-mcp-url" class="wg-btn wg-btn--primary">
+                          <span data-icon="copy" data-size="16"></span>
+                          <span>Copy URL</span>
+                        </button>
+                      </div>
+                      <span class="wg-helper">
+                        Paste this single URL into Claude.ai or ChatGPT.com—OAuth discovery, client registration, and rotating refresh tokens negotiate automatically.
                       </span>
                     </div>
 
-                    <div class="wg-field">
-                      <label class="wg-label" for="select-mcp-custody">Key architecture</label>
-                      <select id="select-mcp-custody" class="wg-select">
-                        <option value="envelope">Remote HTTP MCP</option>
-                        <option value="self_custody">Self-Custody Local</option>
-                      </select>
-                      <span class="wg-helper">Remote HTTP works out of the box with zero local keys.</span>
-                    </div>
-                  </div>
+                    <div class="wg-platform-grid">
+                      <div class="wg-platform-box">
+                        <div class="wg-platform-box__head">
+                          <strong>Claude.ai Web</strong>
+                          <span class="wg-badge wg-badge--success"><span class="wg-badge__dot" aria-hidden="true"></span><span>Auto DCR / CIMD</span></span>
+                        </div>
+                        <ol class="wg-platform-box__steps">
+                          <li>Open <strong>Settings &rarr; Connectors &rarr; Add custom connector</strong>.</li>
+                          <li>Paste the MCP URL above (leave OAuth Client ID blank).</li>
+                          <li>Click <strong>Connect</strong> to approve vault spending limits in your Web3 wallet.</li>
+                        </ol>
+                      </div>
 
-                  <div class="wg-form-grid-2">
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-max-tx">Max per payment</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-max-tx" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="1.00" required />
-                        <span class="wg-input-suffix">tUSD8</span>
+                      <div class="wg-platform-box">
+                        <div class="wg-platform-box__head">
+                          <strong>ChatGPT Web</strong>
+                          <span class="wg-badge wg-badge--success"><span class="wg-badge__dot" aria-hidden="true"></span><span>RFC 9207 Ready</span></span>
+                        </div>
+                        <ol class="wg-platform-box__steps">
+                          <li>Open <strong>Settings &rarr; Connectors &rarr; Advanced &rarr; Developer Mode</strong>.</li>
+                          <li>Click <strong>Create</strong>, paste the MCP URL, and choose <strong>OAuth</strong>.</li>
+                          <li>Authorize your scoped smart vault session on WardGate's consent screen.</li>
+                        </ol>
                       </div>
                     </div>
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-auto-max">Auto-approve ceiling</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-auto-max" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="0.50" required />
-                        <span class="wg-input-suffix">tUSD8</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div class="wg-form-grid-3">
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-daily">Daily cap</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-daily" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="5.00" required />
-                        <span class="wg-input-suffix">tUSD8</span>
-                      </div>
+                    <div class="wg-actions-row">
+                      <button type="button" id="btn-verify-oauth-discovery" class="wg-btn wg-btn--secondary wg-btn--sm">
+                        <span data-icon="shieldCheck" data-size="16"></span>
+                        <span>Verify OAuth 2.1 discovery</span>
+                      </button>
+                      <button type="button" id="btn-preview-oauth-consent" class="wg-btn wg-btn--tertiary wg-btn--sm">
+                        <span>Preview Web3 consent screen</span>
+                        <span data-icon="arrowUpRight" data-size="15"></span>
+                      </button>
                     </div>
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-weekly">Weekly cap</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-weekly" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="20.00" required />
-                        <span class="wg-input-suffix">tUSD8</span>
-                      </div>
-                    </div>
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-monthly">Monthly cap</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-monthly" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="60.00" required />
-                        <span class="wg-input-suffix">tUSD8</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div class="wg-form-grid-3">
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-cooldown">Cooldown</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-cooldown" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" value="5" required />
-                        <span class="wg-input-suffix">sec</span>
-                      </div>
-                    </div>
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-min-rep">Min trust</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-min-rep" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" max="100" value="70" required />
-                        <span class="wg-input-suffix">/ 100</span>
-                      </div>
-                    </div>
-                    <div class="wg-field">
-                      <label class="wg-label" for="input-mcp-days">Expiry</label>
-                      <div class="wg-input-wrap">
-                        <input id="input-mcp-days" class="wg-input wg-input--with-suffix" type="number" step="1" min="1" max="365" value="14" required />
-                        <span class="wg-input-suffix">days</span>
-                      </div>
-                    </div>
-                  </div>
+                    <div id="oauth-discovery-status" hidden></div>
 
-                  <div class="wg-actions-row">
-                    <button type="submit" id="btn-create-mcp-agent" class="wg-btn wg-btn--primary">
-                      <span data-icon="key" data-size="16"></span>
-                      <span>Authorize on-chain &amp; generate MCP config</span>
-                    </button>
+                    <details class="wg-details-toggle">
+                      <summary class="wg-details-summary">
+                        <span data-icon="chevronRight" data-size="16"></span>
+                        <span>Optional: Generate manual OAuth Client ID &amp; Secret</span>
+                      </summary>
+                      <div class="wg-form">
+                        <p class="wg-helper">
+                          Only needed if an enterprise workspace explicitly asks for a pre-registered OAuth Client ID &amp; Secret instead of automatic Dynamic Client Registration.
+                        </p>
+                        <div class="wg-form-grid-2">
+                          <div class="wg-field">
+                            <label class="wg-label" for="select-oauth-preset-platform">Target platform callback</label>
+                            <select id="select-oauth-preset-platform" class="wg-select">
+                              <option value="https://claude.ai/api/mcp/auth_callback">Claude.ai (claude.ai/api/mcp/auth_callback)</option>
+                              <option value="https://chatgpt.com/connector_platform_oauth_redirect">ChatGPT (chatgpt.com/connector_platform_oauth_redirect)</option>
+                              <option value="custom">Custom HTTPS callback URI…</option>
+                            </select>
+                          </div>
+                          <div class="wg-field">
+                            <label class="wg-label" for="input-oauth-custom-callback">Callback Redirect URI</label>
+                            <input
+                              id="input-oauth-custom-callback"
+                              class="wg-input wg-input--mono"
+                              type="url"
+                              value="https://claude.ai/api/mcp/auth_callback"
+                              autocorrect="off"
+                              autocapitalize="none"
+                              spellcheck="false"
+                            />
+                          </div>
+                        </div>
+                        <div class="wg-actions-row">
+                          <button type="button" id="btn-generate-oauth-client" class="wg-btn wg-btn--secondary wg-btn--sm">
+                            <span data-icon="key" data-size="15"></span>
+                            <span>Generate Client ID &amp; Secret</span>
+                          </button>
+                        </div>
+                        <div id="oauth-generated-client-box" class="wg-hash-panel" hidden></div>
+                      </div>
+                    </details>
                   </div>
-                </form>
+                </div>
+
+                <!-- Tab Panel 2: Static Bearer Authenticator for Cursor / CLI / Desktop IDEs -->
+                <div role="tabpanel" id="mcp-panel-bearer" aria-labelledby="tab-mcp-bearer" hidden>
+                  <div class="wg-mcp-tabpanel">
+                    <form id="form-connect-mcp" class="wg-form" novalidate>
+                      <div class="wg-form-grid-2">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-name">Agent name</label>
+                          <input
+                            id="input-mcp-name"
+                            class="wg-input"
+                            type="text"
+                            required
+                            value="Cursor / Claude Code Agent"
+                            aria-describedby="mcp-name-hint"
+                            data-error="mcp-name-error"
+                          />
+                          <span id="mcp-name-hint" class="wg-helper">Shown in Pending Approvals and logs.</span>
+                          <span id="mcp-name-error" class="wg-error-text">
+                            <span data-icon="alertTriangle" data-size="14"></span>
+                            <span>Enter an agent name.</span>
+                          </span>
+                        </div>
+
+                        <div class="wg-field">
+                          <label class="wg-label" for="select-mcp-custody">Key architecture</label>
+                          <select id="select-mcp-custody" class="wg-select">
+                            <option value="envelope">Remote HTTP MCP</option>
+                            <option value="self_custody">Self-Custody Local</option>
+                          </select>
+                          <span class="wg-helper">Remote HTTP works out of the box with zero local keys.</span>
+                        </div>
+                      </div>
+
+                      <div class="wg-form-grid-2">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-max-tx">Max per payment</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-max-tx" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="1.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-auto-max">Auto-approve ceiling</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-auto-max" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="0.50" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="wg-form-grid-3">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-daily">Daily cap</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-daily" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="5.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-weekly">Weekly cap</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-weekly" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="20.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-monthly">Monthly cap</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-monthly" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="60.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="wg-form-grid-3">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-cooldown">Cooldown</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-cooldown" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" value="5" required />
+                            <span class="wg-input-suffix">sec</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-min-rep">Min trust</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-min-rep" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" max="100" value="70" required />
+                            <span class="wg-input-suffix">/ 100</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-mcp-days">Expiry</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-mcp-days" class="wg-input wg-input--with-suffix" type="number" step="1" min="1" max="365" value="14" required />
+                            <span class="wg-input-suffix">days</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="wg-actions-row">
+                        <button type="submit" id="btn-create-mcp-agent" class="wg-btn wg-btn--primary">
+                          <span data-icon="key" data-size="16"></span>
+                          <span>Authorize on-chain &amp; generate MCP config</span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
               </div>
 
               <!-- Active MCP Agent Connections Card -->
@@ -1398,7 +1537,7 @@
                   <div class="wg-card__title-group">
                     <h3>Paired MCP agent connections</h3>
                     <p class="wg-card__desc">
-                      Streamable HTTP endpoint: <code id="mcp-server-url-inline" class="wg-inline-code">/api/mcp</code> · Revoke tokens off-chain (&lt;50ms) or kill keys on-chain.
+                      Streamable HTTP endpoint: <code id="mcp-server-url-inline" class="wg-inline-code">/api/mcp</code> · Revoke OAuth 2.1 or Bearer grants off-chain (&lt;50ms) or kill keys on-chain.
                     </p>
                   </div>
                   <button type="button" id="btn-refresh-agents" class="wg-btn wg-btn--secondary wg-btn--sm">
@@ -1415,7 +1554,7 @@
                       <tr>
                         <th scope="col">Agent</th>
                         <th scope="col">Session key</th>
-                        <th scope="col">Token</th>
+                        <th scope="col">Authenticator</th>
                         <th scope="col">Status</th>
                         <th scope="col" class="is-num">Actions</th>
                       </tr>
@@ -1546,20 +1685,22 @@
               <nav class="wg-docs-toc" aria-label="On this page">
                 <span class="wg-overline wg-docs-toc__title">On this page</span>
                 <a href="#doc-sec-contracts" class="wg-docs-toc__link is-active">Live contracts</a>
+                <a href="#doc-sec-walkthrough" class="wg-docs-toc__link">Console walkthrough</a>
+                <a href="#doc-sec-oauth" class="wg-docs-toc__link">Dual MCP authenticator</a>
                 <a href="#doc-sec-firewall" class="wg-docs-toc__link">Multi-user vault firewall</a>
-                <a href="#doc-sec-intent" class="wg-docs-toc__link">EIP-712 &amp; split-secret MCP</a>
+                <a href="#doc-sec-intent" class="wg-docs-toc__link">Split-secret &amp; EIP-712</a>
                 <a href="#doc-sec-erc8004" class="wg-docs-toc__link">Sybil-hardened ERC-8004 v2</a>
                 <a href="#doc-sec-session" class="wg-docs-toc__link">Rolling caps &amp; modes</a>
-                <a href="#doc-sec-x402" class="wg-docs-toc__link">MCP &amp; x402 handshake</a>
+                <a href="#doc-sec-x402" class="wg-docs-toc__link">MCP tools &amp; x402 v2</a>
                 <a href="#doc-sec-errors" class="wg-docs-toc__link">Error reference</a>
               </nav>
 
               <div class="wg-docs-content" id="docs-content">
                 <div class="wg-card__header">
                   <div class="wg-card__title-group">
-                    <h2>WardGate v2 architecture &amp; security reference</h2>
+                    <h2>WardGate v2 complete architecture, OAuth 2.1 &amp; security guide</h2>
                     <p class="wg-card__desc">
-                      Isolated EIP-1167 smart vaults, multi-window caps, Automatic vs. Manual modes, Sybil-hardened ERC-8004 v2 reputation, and Streamable HTTP MCP on QDay Aevum Testnet (Chain 44005).
+                      Non-custodial EIP-1167 personal smart vaults, Dual MCP Authenticator (OAuth 2.1 + PKCE for Claude.ai &amp; ChatGPT.com alongside Bearer tokens for IDEs), multi-window spending caps, Sybil-hardened ERC-8004 v2 reputation, and HTTP 402 (x402) anti-replay on QDay Aevum Testnet (Chain 44005).
                     </p>
                   </div>
                   <button type="button" id="btn-toggle-doc-motion" class="wg-btn wg-btn--secondary wg-btn--sm">
@@ -1571,11 +1712,11 @@
                 <!-- 1. Live Contracts -->
                 <article class="wg-doc-section" id="doc-sec-contracts">
                   <div class="wg-doc-heading">
-                    <h2>Live contracts</h2>
+                    <h2>Live contracts (QDay Aevum · Chain 44005)</h2>
                     <a href="#doc-sec-contracts" class="wg-anchor-link" aria-label="Link to Live contracts">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Every user deploys an isolated <code class="wg-inline-code">WardGateVaultV2</code> clone via <code class="wg-inline-code">WardGateVaultFactory</code> settling in official 6-decimal <code class="wg-inline-code">tUSD8</code>.
+                    Every user deploys an isolated <code class="wg-inline-code">WardGateVaultV2</code> minimal-proxy clone (~62k gas) via <code class="wg-inline-code">WardGateVaultFactory</code> settling exclusively in official 6-decimal <code class="wg-inline-code">tUSD8</code>.
                   </p>
                   <div class="wg-card wg-card--flush">
                     <div class="wg-table-scroll">
@@ -1593,23 +1734,156 @@
                   </div>
                 </article>
 
-                <!-- 2. Multi-User Vault Firewall -->
+                <!-- 2. Annotated Console Walkthrough Gallery -->
+                <article class="wg-doc-section" id="doc-sec-walkthrough">
+                  <div class="wg-doc-heading">
+                    <h2>Visual console walkthrough</h2>
+                    <a href="#doc-sec-walkthrough" class="wg-anchor-link" aria-label="Link to Visual console walkthrough">#</a>
+                  </div>
+                  <p class="wg-card__desc">
+                    Live captures from QDay Aevum Testnet (Chain 44005) illustrating how wallet owners fund vaults, pair Claude.ai / ChatGPT or desktop IDEs, authorize OAuth 2.1 scopes, and inspect every on-chain firewall decision.
+                  </p>
+                  <div class="wg-doc-gallery">
+                    <figure class="wg-doc-figure wg-doc-figure--wide">
+                      <img
+                        src="/assets/screenshots/console-dual-mcp.png"
+                        alt="AI Agents and MCP console showing Dual MCP Authenticator tabs for Claude.ai and ChatGPT OAuth 2.1 alongside IDE Bearer tokens"
+                        loading="lazy"
+                      />
+                      <figcaption class="wg-doc-figcaption">
+                        <strong>1. Dual MCP Authenticator (AI Agents &amp; MCP):</strong> Paste a single URL into <strong>Claude.ai</strong> or <strong>ChatGPT.com</strong> for automatic OAuth 2.1 + PKCE discovery, or switch to the Bearer tab for 1-click <strong>Cursor / Claude Code / Antigravity</strong> JSON configs.
+                      </figcaption>
+                    </figure>
+
+                    <figure class="wg-doc-figure">
+                      <img
+                        src="/assets/screenshots/console-oauth-consent.png"
+                        alt="WardGate Web3 OAuth 2.1 Vault Authorization screen displaying verified client identity, capability scopes, and on-chain spending bounds"
+                        loading="lazy"
+                      />
+                      <figcaption class="wg-doc-figcaption">
+                        <strong>2. Web3 OAuth 2.1 Consent (<code class="wg-inline-code">/oauth/authorize</code>):</strong> Verifies client callback origin, lets you choose full policy-bounded or read-only access, configures on-chain caps, and redirects with an RFC 9207 <code class="wg-inline-code">iss</code>-bound code.
+                      </figcaption>
+                    </figure>
+
+                    <figure class="wg-doc-figure">
+                      <img
+                        src="/assets/screenshots/console-lab-trace.png"
+                        alt="Agent Lab showing live 6-check firewall inspection stepper and QDay Aevum vault summary meters"
+                        loading="lazy"
+                      />
+                      <figcaption class="wg-doc-figcaption">
+                        <strong>3. Agent Lab &amp; 6-Check Firewall Trace:</strong> Executes live <code class="wg-inline-code">x402</code> settlements, unattested quarantine holds, prompt-injection inflation probes, and rapid-fire cooldown checks with real-time trace inspection.
+                      </figcaption>
+                    </figure>
+
+                    <figure class="wg-doc-figure wg-doc-figure--wide">
+                      <img
+                        src="/assets/screenshots/console-vault-policy.png"
+                        alt="Vault and Policy view showing personal smart vault liquidity breakdown, 1-step EIP-2612 Permit deposit, and Automatic versus Manual execution modes"
+                        loading="lazy"
+                      />
+                      <figcaption class="wg-doc-figcaption">
+                        <strong>4. Vault &amp; Policy Controls:</strong> Manage 1-step EIP-2612 <code class="wg-inline-code">Permit</code> deposits, unreserved withdrawals, Automatic vs. Manual Approval modes, rolling 24h/7d/30d limits, and the emergency <code class="wg-inline-code">emergencyRevokeAll()</code> kill-switch.
+                      </figcaption>
+                    </figure>
+                  </div>
+                </article>
+
+                <!-- 3. Dual MCP Authenticator (OAuth 2.1 for Claude/ChatGPT + Bearer for IDEs) -->
+                <article class="wg-doc-section" id="doc-sec-oauth">
+                  <div class="wg-doc-heading">
+                    <h2>Dual MCP authenticator — Claude.ai, ChatGPT &amp; IDEs</h2>
+                    <a href="#doc-sec-oauth" class="wg-anchor-link" aria-label="Link to Dual MCP authenticator">#</a>
+                  </div>
+                  <p class="wg-card__desc">
+                    Browser-based AI hosts like <strong>Claude.ai</strong> and <strong>ChatGPT.com</strong> do not accept static <code class="wg-inline-code">Authorization</code> headers in a local config file—instead, they initiate an <strong>MCP OAuth 2.1</strong> handshake upon receiving HTTP 401. WardGate natively supports both web OAuth 2.1 and static IDE Bearer tokens on the same <code class="wg-inline-code">/api/mcp</code> endpoint:
+                  </p>
+
+                  <div class="wg-diagram-card">
+                    <span class="wg-diagram-caption">Animated Dual MCP Authenticator convergence (OAuth 2.1 PKCE + Rotating Refresh vs. Static Bearer)</span>
+                    <svg viewBox="0 0 540 220" class="wg-svg" role="img" aria-label="Upper lane shows Claude.ai and ChatGPT negotiating OAuth 2.1 PKCE and Web3 consent; lower lane shows Cursor and Claude Code using static Bearer tokens; both converge on Split-Secret AES-256-GCM unwrap">
+                      <path d="M 104 62 L 420 62" class="wg-svg-track wg-svg-track--accent" />
+                      <path d="M 104 162 L 420 162" class="wg-svg-track" />
+                      <path d="M 420 62 C 444 62, 444 112, 456 112" class="wg-svg-track wg-svg-track--success" />
+                      <path d="M 420 162 C 444 162, 444 112, 456 112" class="wg-svg-track wg-svg-track--success" />
+
+                      <!-- Lane 1: OAuth 2.1 -->
+                      <g transform="translate(10, 32)">
+                        <rect width="98" height="60" rx="8" class="wg-svg-node wg-svg-node--accent" />
+                        <text x="49" y="26" class="wg-svg-title">Claude / GPT</text>
+                        <text x="49" y="44" class="wg-svg-sub">401 RFC 9728</text>
+                      </g>
+                      <g transform="translate(124, 32)">
+                        <rect width="96" height="60" rx="8" class="wg-svg-node wg-svg-node--accent" />
+                        <text x="48" y="26" class="wg-svg-title">DCR / CIMD</text>
+                        <text x="48" y="44" class="wg-svg-sub">PKCE S256</text>
+                      </g>
+                      <g transform="translate(236, 32)">
+                        <rect width="96" height="60" rx="8" class="wg-svg-node wg-svg-node--accent" />
+                        <text x="48" y="26" class="wg-svg-title">Web3 Consent</text>
+                        <text x="48" y="44" class="wg-svg-sub">SIWE + Vault</text>
+                      </g>
+                      <g transform="translate(346, 32)">
+                        <rect width="78" height="60" rx="8" class="wg-svg-node wg-svg-node--accent" />
+                        <text x="39" y="26" class="wg-svg-title">Rotate</text>
+                        <text x="39" y="44" class="wg-svg-sub">wg_oat_…</text>
+                      </g>
+
+                      <!-- Lane 2: Bearer -->
+                      <g transform="translate(10, 132)">
+                        <rect width="98" height="60" rx="8" class="wg-svg-node" />
+                        <text x="49" y="26" class="wg-svg-title">Cursor / CLI</text>
+                        <text x="49" y="44" class="wg-svg-sub">mcp.json</text>
+                      </g>
+                      <g transform="translate(138, 132)">
+                        <rect width="132" height="60" rx="8" class="wg-svg-node" />
+                        <text x="66" y="26" class="wg-svg-title">1-Click Pair</text>
+                        <text x="66" y="44" class="wg-svg-sub">Bearer wg_mcp_…</text>
+                      </g>
+                      <g transform="translate(298, 132)">
+                        <rect width="126" height="60" rx="8" class="wg-svg-node" />
+                        <text x="63" y="26" class="wg-svg-title">Streamable HTTP</text>
+                        <text x="63" y="44" class="wg-svg-sub">POST /api/mcp</text>
+                      </g>
+
+                      <!-- Convergence Node -->
+                      <g transform="translate(454, 76)">
+                        <rect width="76" height="72" rx="8" class="wg-svg-node wg-svg-node--success" />
+                        <text x="38" y="30" class="wg-svg-title">Unwrap</text>
+                        <text x="38" y="48" class="wg-svg-sub">EIP-712</text>
+                        <text x="38" y="62" class="wg-svg-sub">Vault V2</text>
+                      </g>
+
+                      <circle cx="72" cy="62" r="5" class="wg-svg-dot--accent wg-anim-oauth-top" />
+                      <circle cx="72" cy="162" r="5" class="wg-svg-dot--success wg-anim-oauth-bot" />
+                    </svg>
+                  </div>
+
+                  <ul class="wg-doc-list">
+                    <li><strong>RFC 9728 Protected Resource Metadata (<code class="wg-inline-code">/.well-known/oauth-protected-resource</code>):</strong> Unauthenticated calls to <code class="wg-inline-code">POST /api/mcp</code> return <code class="wg-inline-code">401 Unauthorized</code> with <code class="wg-inline-code">WWW-Authenticate: Bearer resource_metadata="…"</code> pointing directly to WardGate's authorization server.</li>
+                    <li><strong>RFC 8414 + RFC 9207 + CIMD &amp; DCR (<code class="wg-inline-code">/.well-known/oauth-authorization-server</code>):</strong> Advertises <code class="wg-inline-code">authorization_response_iss_parameter_supported: true</code> (unlocking ChatGPT's stable <code class="wg-inline-code">https://chatgpt.com/connector_platform_oauth_redirect</code> callback), SSRF-guarded <strong>Client ID Metadata Documents (CIMD)</strong>, and <strong>Dynamic Client Registration</strong> (<code class="wg-inline-code">POST /api/oauth/register</code>) for <code class="wg-inline-code">https://claude.ai/api/mcp/auth_callback</code>.</li>
+                    <li><strong>Replay-Safe Refresh Rotation (<code class="wg-inline-code">POST /api/oauth/token</code>):</strong> Accepts <code class="wg-inline-code">application/x-www-form-urlencoded</code> PKCE <code class="wg-inline-code">S256</code> exchanges, rotates <code class="wg-inline-code">wg_ort_…</code> refresh tokens on every renewal, and automatically revokes the entire grant family if a consumed code or rotated refresh token is replayed.</li>
+                  </ul>
+                </article>
+
+                <!-- 4. Multi-User Vault Firewall -->
                 <article class="wg-doc-section" id="doc-sec-firewall">
                   <div class="wg-doc-heading">
                     <h2>Multi-user vault firewall</h2>
                     <a href="#doc-sec-firewall" class="wg-anchor-link" aria-label="Link to Multi-user vault firewall">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Each user's EIP-1167 clone (~62k gas via <code class="wg-inline-code">Clones.cloneDeterministic</code>) executes deterministic checks before a single unit of tUSD8 can move:
+                    Each user's EIP-1167 clone (~62k gas via <code class="wg-inline-code">Clones.cloneDeterministic</code>) executes 6 deterministic checks before a single unit of tUSD8 can move:
                   </p>
                   <ol class="wg-doc-list">
                     <li><strong>Session &amp; list guards:</strong> Verifies active, non-expired <code class="wg-inline-code">sessionKey</code> and checks <code class="wg-inline-code">denylistedRecipients</code> and <code class="wg-inline-code">allowlistOnly</code>.</li>
-                    <li><strong>Replay &amp; multi-window caps:</strong> Consumes single-use <code class="wg-inline-code">taskId</code> and enforces <code class="wg-inline-code">maxPerTx</code> plus rolling <strong>24h daily, 7d weekly, and 30d monthly</strong> limits.</li>
-                    <li><strong>Mode &amp; trust routing:</strong> Holds 100% of requests in <code class="wg-inline-code">MANUAL_APPROVAL</code> mode; in <code class="wg-inline-code">AUTOMATIC</code> mode, settles instantly only within <code class="wg-inline-code">autoApproveMaxTx</code> when counterparty trust passes.</li>
+                    <li><strong>Cooldown &amp; 4-tier rolling caps:</strong> Enforces <code class="wg-inline-code">cooldownSeconds</code>, <code class="wg-inline-code">maxPerTx</code>, and rolling <strong>24h daily, 7d weekly, and 30d monthly</strong> limits.</li>
+                    <li><strong>Replay, intent &amp; trust routing:</strong> Locks single-use <code class="wg-inline-code">taskId</code>, checks optional <code class="wg-inline-code">intentHash</code>, holds 100% of requests in <code class="wg-inline-code">MANUAL_APPROVAL</code> mode, and settles instantly in <code class="wg-inline-code">AUTOMATIC</code> mode only within <code class="wg-inline-code">autoApproveMaxTx</code> when counterparty trust passes.</li>
                   </ol>
 
                   <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">On-chain WardGateVaultV2 inspection pipeline</span>
+                    <span class="wg-diagram-caption">Animated WardGateVaultV2 on-chain inspection pipeline</span>
                     <svg viewBox="0 0 520 170" class="wg-svg" role="img" aria-label="Payment passes sequentially through rolling caps, replay lock, and mode or trust gates">
                       <line x1="56" y1="86" x2="464" y2="86" class="wg-svg-track" />
                       <g transform="translate(12, 54)">
@@ -1645,35 +1919,37 @@
                   </div>
                 </article>
 
-                <!-- 3. EIP-712 & Split-Secret MCP -->
+                <!-- 5. EIP-712 & Split-Secret MCP -->
                 <article class="wg-doc-section" id="doc-sec-intent">
                   <div class="wg-doc-heading">
-                    <h2>EIP-712 session signatures &amp; split-secret MCP</h2>
-                    <a href="#doc-sec-intent" class="wg-anchor-link" aria-label="Link to EIP-712 and split-secret MCP">#</a>
+                    <h2>Split-secret session wrapping &amp; EIP-712 signatures</h2>
+                    <a href="#doc-sec-intent" class="wg-anchor-link" aria-label="Link to Split-secret session wrapping and EIP-712">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    MCP session keys hold zero tUSD8 and need zero manual tQDAY gas funding—signing domain-bound EIP-712 <code class="wg-inline-code">AgentPaymentRequest</code> payloads relayed to your personal vault.
+                    Scoped session keys hold <strong>zero tUSD8 and zero tQDAY</strong>—signing domain-bound EIP-712 <code class="wg-inline-code">AgentPaymentRequest</code> payloads relayed to your personal vault. Both Bearer and OAuth 2.1 grants keep the client secret share out of Turso:
                   </p>
                   <div class="wg-code-box">
-                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="hkdfKey = HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)" aria-label="Copy formula" title="Copy">
+                    <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="hkdfKey = HKDF-SHA256(clientSecretShare || SERVER_PEPPER, salt, vaultAddress)" aria-label="Copy formula" title="Copy">
                       <span data-icon="copy" data-size="16"></span>
                     </button>
-                    <pre class="wg-code-pre">hkdfKey = HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)</pre>
+                    <pre class="wg-code-pre">// Bearer: clientSecretShare = wg_mcp_&lt;32B&gt;
+// OAuth:  wg_oat_&lt;id&gt;.&lt;32B_rootSecret&gt; (rotated seamlessly via wg_ort_…)
+hkdfKey = HKDF-SHA256(clientSecretShare || SERVER_PEPPER, salt, vaultAddress)</pre>
                   </div>
                   <ul class="wg-doc-list">
-                    <li><strong>Split-secret envelope:</strong> Database stores only <code class="wg-inline-code">SHA-256(mcpToken)</code> and AES-256-GCM ciphertext; neither a DB dump nor server pepper alone can unwrap a session key.</li>
-                    <li><strong>Receipt anti-replay:</strong> Verified <code class="wg-inline-code">(txHash, logIndex, resource)</code> tuples are atomically locked in <code class="wg-inline-code">consumed_x402_proofs</code>.</li>
+                    <li><strong>Zero database key exposure:</strong> Turso stores only <code class="wg-inline-code">SHA-256</code> token hashes and <code class="wg-inline-code">AES-256-GCM</code> ciphertext (bound via AAD to <code class="wg-inline-code">vaultAddress</code>). Neither a full database dump nor <code class="wg-inline-code">SERVER_PEPPER</code> alone can recover any session key.</li>
+                    <li><strong>Self-custody option:</strong> Local agents can also keep the session private key strictly on-device and submit signed EIP-712 payloads directly to <code class="wg-inline-code">/api/payments</code>.</li>
                   </ul>
                 </article>
 
-                <!-- 4. Sybil-Hardened ERC-8004 v2 -->
+                <!-- 6. Sybil-Hardened ERC-8004 v2 -->
                 <article class="wg-doc-section" id="doc-sec-erc8004">
                   <div class="wg-doc-heading">
                     <h2>Sybil-hardened ERC-8004 v2 &amp; escrow</h2>
                     <a href="#doc-sec-erc8004" class="wg-anchor-link" aria-label="Link to Sybil-hardened ERC-8004 v2">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    <code class="wg-inline-code">ERC8004RegistryV2.sol</code> gates community reviews on verified vault settlements (&ge; 0.05 tUSD8, 1 active vote per owner) and caps unattested identities at &le; 65/100 so they pause safely in Quarantine under the default 70 floor.
+                    <code class="wg-inline-code">ERC8004RegistryV2.sol</code> gates community reviews on verified vault settlements (&ge; 0.05 tUSD8, 1 active vote per vault owner), clears attestation upon Identity NFT transfer, and caps unattested identities at &le; 65/100 so they pause safely in Quarantine under the default 70 floor.
                   </p>
                   <div class="wg-code-box">
                     <button type="button" class="wg-btn wg-btn--secondary wg-btn--icon wg-code-box__copy" data-copy-text="prior = attested ? attestedScore : 35; bayesian = (5 * prior + verifiedScoreSum) / (5 + activeUniqueVaultVoters)" aria-label="Copy Bayesian formula" title="Copy">
@@ -1685,7 +1961,7 @@ bayesian = (5 * prior + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
                   <div id="doc-escrow-callout"></div>
 
                   <div class="wg-diagram-card">
-                    <span class="wg-diagram-caption">Mode &amp; ERC-8004 v2 trust routing</span>
+                    <span class="wg-diagram-caption">Animated Mode &amp; ERC-8004 v2 trust routing</span>
                     <svg viewBox="0 0 520 220" class="wg-svg" role="img" aria-label="Automatic mode and high trust settles; manual mode or unattested score pauses for owner approval">
                       <path d="M 46 110 L 180 110" class="wg-svg-track" />
                       <path d="M 244 92 C 296 92, 304 52, 360 52" class="wg-svg-track wg-svg-track--success" />
@@ -1708,116 +1984,355 @@ bayesian = (5 * prior + verifiedScoreSum) / (5 + activeUniqueVaultVoters)</pre>
                   </div>
                 </article>
 
-                <!-- 5. Rolling Caps & Modes -->
+                <!-- 7. Rolling Caps & Modes -->
                 <article class="wg-doc-section" id="doc-sec-session">
                   <div class="wg-doc-heading">
-                    <h2>Multi-window caps &amp; kill-switch</h2>
+                    <h2>Multi-window caps, cooldown &amp; kill-switch</h2>
                     <a href="#doc-sec-session" class="wg-anchor-link" aria-label="Link to Multi-window caps and kill-switch">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Every session enforces rolling 24h, 7d, and 30d ceilings simultaneously, reserving budget upon Quarantine entry so spam cannot lock excess liquidity, and refunding window spend when rejected.
+                    Every session enforces per-payment, auto-approve ceiling, cooldown interval, and rolling 24h, 7d, and 30d ceilings simultaneously—reserving budget upon Quarantine entry so spam cannot lock excess liquidity, and refunding window spend if rejected.
                   </p>
+
+                  <div class="wg-diagram-card">
+                    <span class="wg-diagram-caption">Animated cooldown rate-breaker &amp; prompt-injection preflight rejection</span>
+                    <svg viewBox="0 0 520 156" class="wg-svg" role="img" aria-label="Cooldown clock guards rapid-fire calls and zero-gas eth_call preflight blocks 100x prompt injection">
+                      <circle cx="90" cy="80" r="36" class="wg-svg-node wg-svg-node--accent" />
+                      <line x1="90" y1="80" x2="90" y2="54" class="wg-svg-track wg-svg-track--accent wg-anim-clock" />
+                      <line x1="90" y1="80" x2="110" y2="80" class="wg-svg-track" />
+                      <text x="90" y="134" class="wg-svg-sub">Cooldown timer</text>
+
+                      <line x1="156" y1="80" x2="338" y2="80" class="wg-svg-track wg-svg-track--danger" />
+                      <g transform="translate(338, 44)">
+                        <rect width="164" height="72" rx="8" class="wg-svg-node wg-svg-node--danger" />
+                        <text x="82" y="29" class="wg-svg-title">0-Gas Preflight Block</text>
+                        <text x="82" y="47" class="wg-svg-sub">ExceedsPerTxCap /</text>
+                        <text x="82" y="61" class="wg-svg-sub">CooldownActive</text>
+                      </g>
+                      <circle cx="156" cy="80" r="5.5" class="wg-svg-dot--danger wg-anim-blocked" />
+                    </svg>
+                  </div>
+
                   <div id="doc-killswitch-callout"></div>
                 </article>
 
-                <!-- 6. MCP & x402 Handshake -->
+                <!-- 8. MCP & x402 Handshake -->
                 <article class="wg-doc-section" id="doc-sec-x402">
                   <div class="wg-doc-heading">
-                    <h2>Streamable HTTP MCP &amp; x402 v2 handshake</h2>
+                    <h2>Streamable HTTP MCP tools &amp; x402 v2 anti-replay</h2>
                     <a href="#doc-sec-x402" class="wg-anchor-link" aria-label="Link to MCP and x402 handshake">#</a>
                   </div>
                   <p class="wg-card__desc">
-                    Compatible AI agents connect to <code class="wg-inline-code">POST /api/mcp</code> via <code class="wg-inline-code">Authorization: Bearer wg_mcp_…</code> and invoke 6 built-in tools: <code class="wg-inline-code">wardgate_get_vault_status</code>, <code class="wg-inline-code">wardgate_check_counterparty_trust</code>, <code class="wg-inline-code">wardgate_fetch_x402</code>, <code class="wg-inline-code">wardgate_request_payment</code>, <code class="wg-inline-code">wardgate_check_payment_status</code>, and <code class="wg-inline-code">wardgate_list_payment_history</code>.
+                    Connected AI hosts invoke 6 scoped tools over <code class="wg-inline-code">POST /api/mcp</code> (<code class="wg-inline-code">2025-11-25</code> / <code class="wg-inline-code">2025-06-18</code> / <code class="wg-inline-code">2025-03-26</code>):
                   </p>
-                  <ol class="wg-doc-list">
-                    <li><strong>Challenge (402):</strong> Calling a paid endpoint returns HTTP 402 and a <code class="wg-inline-code">PAYMENT-REQUIRED</code> header with chain, asset, amount, and merchant address.</li>
-                    <li><strong>Relayed vault execution:</strong> WardGate preflights the call via zero-gas <code class="wg-inline-code">eth_call</code> and relays the EIP-712 signature to your personal <code class="wg-inline-code">WardGateVaultV2</code>.</li>
-                    <li><strong>Receipt verification (200):</strong> The server verifies a genuine factory-deployed vault's <code class="wg-inline-code">PaymentExecuted</code> log and locks the proof against replay before unlocking HTTP 200.</li>
-                  </ol>
-                  <div class="wg-code-box">
-                    <pre class="wg-code-pre">{
-  "mcpServers": {
-    "wardgate": {
-      "url": "https://&lt;your-domain&gt;/api/mcp",
-      "headers": { "Authorization": "Bearer wg_mcp_&lt;your_scoped_token&gt;" }
-    }
-  }
-}</pre>
+
+                  <div class="wg-card wg-card--flush">
+                    <div class="wg-table-scroll">
+                      <table class="wg-table" aria-label="WardGate MCP tools">
+                        <thead>
+                          <tr>
+                            <th scope="col">MCP Tool</th>
+                            <th scope="col">Scope</th>
+                            <th scope="col">Behavior</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_get_vault_status</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">vault:read</code></td>
+                            <td data-label="Behavior">Reads live tUSD8 balances, mode, cooldown, and 24h/7d/30d remaining limits.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_check_counterparty_trust</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">vault:read</code></td>
+                            <td data-label="Behavior">Evaluates allowlist/denylist + ERC-8004 v2 score to predict settle, hold, or revert.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_fetch_x402</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">x402:fetch</code></td>
+                            <td data-label="Behavior">SSRF-guarded HTTP 402 challenge, relayed vault payment, and anti-replay proof unlock.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_request_payment</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">payment:request</code></td>
+                            <td data-label="Behavior">Submits a policy-bounded direct tUSD8 transfer or queues in Quarantine.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_check_payment_status</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">vault:read</code></td>
+                            <td data-label="Behavior">Polls held Quarantine item and auto-completes x402 unlock after owner approval.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Tool"><code class="wg-inline-code">wardgate_list_payment_history</code></th>
+                            <td data-label="Scope"><code class="wg-inline-code">vault:read</code></td>
+                            <td data-label="Behavior">Lists recent settlements, pending holds, and blocked attempts for this vault.</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="wg-diagram-card">
+                    <span class="wg-diagram-caption">Animated HTTP 402 (x402 v2) challenge, on-chain settlement &amp; atomic proof consumption</span>
+                    <svg viewBox="0 0 520 150" class="wg-svg" role="img" aria-label="Agent requests x402 API, receives 402 PAYMENT-REQUIRED, settles via WardGateVaultV2, and unlocks 200 OK with single-use proof">
+                      <line x1="74" y1="76" x2="446" y2="76" class="wg-svg-track wg-svg-track--success" />
+                      <g transform="translate(14, 44)">
+                        <rect width="106" height="64" rx="8" class="wg-svg-node" />
+                        <text x="53" y="28" class="wg-svg-title">MCP Tool</text>
+                        <text x="53" y="46" class="wg-svg-sub">fetch_x402</text>
+                      </g>
+                      <g transform="translate(196, 40)">
+                        <rect width="128" height="72" rx="8" class="wg-svg-node wg-svg-node--accent" />
+                        <text x="64" y="28" class="wg-svg-title">Vault V2 + DB</text>
+                        <text x="64" y="46" class="wg-svg-sub">PaymentExecuted</text>
+                        <text x="64" y="60" class="wg-svg-sub">Anti-Replay Lock</text>
+                      </g>
+                      <g transform="translate(400, 44)">
+                        <rect width="106" height="64" rx="8" class="wg-svg-node wg-svg-node--success" />
+                        <text x="53" y="28" class="wg-svg-title">x402 API</text>
+                        <text x="53" y="46" class="wg-svg-sub">402 &rarr; 200 OK</text>
+                      </g>
+                      <circle cx="74" cy="76" r="5.5" class="wg-svg-dot--success wg-anim-x402-req" />
+                    </svg>
                   </div>
                 </article>
 
-                <!-- 7. Error Reference -->
+                <!-- 9. Error Reference -->
                 <article class="wg-doc-section" id="doc-sec-errors">
                   <div class="wg-doc-heading">
-                    <h2>Error reference</h2>
+                    <h2>Contract &amp; OAuth error reference</h2>
                     <a href="#doc-sec-errors" class="wg-anchor-link" aria-label="Link to Error reference">#</a>
                   </div>
                   <div class="wg-card wg-card--flush">
                     <div class="wg-table-scroll">
-                      <table class="wg-table" aria-label="Contract error reference">
+                      <table class="wg-table" aria-label="Contract and OAuth error reference">
                         <thead>
                           <tr>
                             <th scope="col">Error</th>
-                            <th scope="col">Contract</th>
+                            <th scope="col">Layer</th>
                             <th scope="col">When it triggers</th>
                           </tr>
                         </thead>
                         <tbody>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">SessionInactiveOrExpired</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Session key is disabled, unconfigured, or past its expiry time.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">CooldownActive</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">A payment arrives before the cooldown window has elapsed.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">ExceedsPerTxCap</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Payment amount exceeds the session's per-payment limit.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">ExceedsDailyCap</code> / <code class="wg-inline-code">Weekly</code> / <code class="wg-inline-code">Monthly</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Payment exceeds remaining 24h, 7d, or 30d rolling allowance.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">RecipientDenylisted</code> / <code class="wg-inline-code">NotAllowlisted</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Recipient is on your vault denylist or allowlist-only mode is enabled.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">TaskAlreadyProcessed</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">The single-use <code class="wg-inline-code">taskId</code> has already been consumed.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">IntentMismatch</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Recipient or amount does not match a pre-approved, unused intent hash.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">InsufficientVaultBalance</code></th>
-                            <td data-label="Contract">Vault V2</td>
+                            <td data-label="Layer">Vault V2</td>
                             <td data-label="Trigger">Available unreserved liquidity is lower than the requested amount.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">NoVerifiedSettlement</code></th>
-                            <td data-label="Contract">Registry V2</td>
+                            <td data-label="Layer">Registry V2</td>
                             <td data-label="Trigger">Feedback requires at least 0.05 tUSD8 settled to the counterparty from your vault.</td>
                           </tr>
                           <tr>
                             <th scope="row" data-label="Error"><code class="wg-inline-code">SelfFeedbackNotAllowed</code></th>
-                            <td data-label="Contract">Registry V2</td>
+                            <td data-label="Layer">Registry V2</td>
                             <td data-label="Trigger">An identity attempts to rate its own ERC-8004 record.</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">invalid_grant</code> (Replay Revocation)</th>
+                            <td data-label="Layer">OAuth 2.1</td>
+                            <td data-label="Trigger">PKCE mismatch, expired code, or replay of a consumed auth code / rotated refresh token (revokes grant family).</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" data-label="Error"><code class="wg-inline-code">PROOF_ALREADY_CONSUMED</code></th>
+                            <td data-label="Layer">x402 Verifier</td>
+                            <td data-label="Trigger">A <code class="wg-inline-code">(txHash, logIndex, resource)</code> settlement receipt was replayed.</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
                   </div>
                 </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               PAGE 7: WEB3 OAUTH 2.1 CONSENT SCREEN (/oauth/authorize)
+               =============================================================== -->
+          <section class="wg-view" id="view-oauth-consent" hidden>
+            <div class="wg-oauth-wrap">
+              <div class="wg-card">
+                <div class="wg-card__header">
+                  <div class="wg-card__title-group">
+                    <h2>Authorize MCP OAuth 2.1 Vault Access</h2>
+                    <p class="wg-card__desc">
+                      Review the external AI host requesting access to your personal WardGate v2 smart vault on QDay Aevum (Chain 44005).
+                    </p>
+                  </div>
+                  <span id="oauth-consent-platform-badge"></span>
+                </div>
+
+                <div id="oauth-consent-error" hidden></div>
+
+                <div id="oauth-consent-body" class="wg-form">
+                  <div class="wg-oauth-client-banner">
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Requesting MCP client</span>
+                      <span class="wg-kv__value" id="oauth-consent-client-name">Verifying OAuth client…</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Verified callback origin</span>
+                      <span class="wg-kv__value wg-mono" id="oauth-consent-origin">—</span>
+                    </div>
+                    <div class="wg-kv">
+                      <span class="wg-kv__label">Target MCP resource</span>
+                      <span class="wg-kv__value wg-mono" id="oauth-consent-resource">/api/mcp</span>
+                    </div>
+                  </div>
+
+                  <div class="wg-callout">
+                    <span class="wg-callout__icon"><span data-icon="lock" data-size="18"></span></span>
+                    <div class="wg-callout__content">
+                      <div class="wg-callout__title">Non-custodial split-secret protection</div>
+                      <div class="wg-callout__body">
+                        Your wallet private key never leaves your browser extension. Approving configures a zero-balance session key on <code class="wg-inline-code">WardGateVaultV2</code> and issues a PKCE-verified OAuth 2.1 grant that you can revoke at any time.
+                      </div>
+                    </div>
+                  </div>
+
+                  <form id="form-oauth-consent" class="wg-form" aria-labelledby="oauth-limits-legend" novalidate>
+                    <fieldset class="wg-scope-fieldset">
+                      <legend>Requested MCP capability scope</legend>
+                      <label class="wg-radio-option" for="radio-oauth-scope-full">
+                        <input type="radio" id="radio-oauth-scope-full" name="oauth_scope_mode" value="full" checked />
+                        <span class="wg-radio-option__body">
+                          <span class="wg-radio-option__title">Policy-bounded payments &amp; x402 API unlock</span>
+                          <span class="wg-radio-option__desc">
+                            Grants <code class="wg-inline-code">vault:read</code>, <code class="wg-inline-code">payment:request</code>, and <code class="wg-inline-code">x402:fetch</code> strictly bounded by the on-chain caps below and your vault's Automatic / Manual mode.
+                          </span>
+                        </span>
+                      </label>
+                      <label class="wg-radio-option" for="radio-oauth-scope-readonly">
+                        <input type="radio" id="radio-oauth-scope-readonly" name="oauth_scope_mode" value="readonly" />
+                        <span class="wg-radio-option__body">
+                          <span class="wg-radio-option__title">Read-only vault &amp; ERC-8004 trust inspection</span>
+                          <span class="wg-radio-option__desc">
+                            Grants <code class="wg-inline-code">vault:read</code> only. Blocks all payment and x402 settlement tools.
+                          </span>
+                        </span>
+                      </label>
+                    </fieldset>
+
+                    <div class="wg-policy-section">
+                      <span class="wg-overline" id="oauth-limits-legend">On-chain session spending bounds</span>
+                      <div class="wg-form-grid-3">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-agent-label">Connection label</label>
+                          <input id="input-oauth-agent-label" name="agent_label" class="wg-input" type="text" required value="Claude / ChatGPT OAuth" />
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-max-tx">Max per payment</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-max-tx" name="max_tx" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="1.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-auto-max">Auto-approve ceiling</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-auto-max" name="auto_max" class="wg-input wg-input--with-suffix" type="number" step="any" min="0.000001" value="0.50" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="wg-form-grid-3">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-daily">Daily cap (24h)</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-daily" name="daily_cap" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="5.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-weekly">Weekly cap (7d)</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-weekly" name="weekly_cap" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="20.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-monthly">Monthly cap (30d)</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-monthly" name="monthly_cap" class="wg-input wg-input--with-suffix" type="number" step="any" min="0" value="60.00" required />
+                            <span class="wg-input-suffix">tUSD8</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="wg-form-grid-3">
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-cooldown">Cooldown</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-cooldown" name="cooldown" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" value="5" required />
+                            <span class="wg-input-suffix">sec</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-min-rep">Min trust score</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-min-rep" name="min_rep" class="wg-input wg-input--with-suffix" type="number" step="1" min="0" max="100" value="70" required />
+                            <span class="wg-input-suffix">/ 100</span>
+                          </div>
+                        </div>
+                        <div class="wg-field">
+                          <label class="wg-label" for="input-oauth-days">Session validity</label>
+                          <div class="wg-input-wrap">
+                            <input id="input-oauth-days" name="validity_days" class="wg-input wg-input--with-suffix" type="number" step="1" min="1" max="365" value="14" required />
+                            <span class="wg-input-suffix">days</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="wg-actions-row wg-actions-row--end">
+                      <button type="button" id="btn-oauth-deny" class="wg-btn wg-btn--secondary">
+                        Deny &amp; return
+                      </button>
+                      <button type="submit" id="btn-oauth-approve" class="wg-btn wg-btn--primary">
+                        <span data-icon="shieldCheck" data-size="16"></span>
+                        <span id="btn-oauth-approve-label">Authorize on-chain &amp; Allow Access</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
               </div>
             </div>
           </section>

@@ -9,6 +9,7 @@ import authHandler from "../api/auth.js";
 import agentsHandler from "../api/agents.js";
 import paymentsHandler from "../api/payments.js";
 import mcpHandler from "../api/mcp.js";
+import oauthHandler from "../api/oauth.js";
 import trustedX402Handler from "../api/x402/trusted.js";
 import untrustedX402Handler from "../api/x402/untrusted.js";
 import agentExecuteHandler from "../api/agent/execute.js";
@@ -24,6 +25,17 @@ const API_ROUTES = {
   "/api/agents": agentsHandler,
   "/api/payments": paymentsHandler,
   "/api/mcp": mcpHandler,
+  "/mcp": mcpHandler,
+  "/api/oauth": oauthHandler,
+  "/api/oauth/metadata": oauthHandler,
+  "/api/oauth/register": oauthHandler,
+  "/api/oauth/token": oauthHandler,
+  "/api/oauth/revoke": oauthHandler,
+  "/api/oauth/client-info": oauthHandler,
+  "/api/oauth/approve": oauthHandler,
+  "/oauth/register": oauthHandler,
+  "/oauth/token": oauthHandler,
+  "/oauth/revoke": oauthHandler,
   "/api/x402/trusted": trustedX402Handler,
   "/api/x402/untrusted": untrustedX402Handler,
   "/api/agent/execute": agentExecuteHandler,
@@ -79,34 +91,43 @@ export function createWardGateServer() {
     const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     const pathname = parsedUrl.pathname;
 
-    // OAuth 2.1 / MCP Protected Resource Metadata discovery (RFC 9728 root + path-suffixed)
+    // OAuth 2.1 / MCP Protected Resource & Authorization Server Metadata discovery
+    let matchedWellKnownHandler = null;
+    const extraQuery = {};
     if (
       pathname === "/.well-known/oauth-protected-resource" ||
       pathname.startsWith("/.well-known/oauth-protected-resource/")
     ) {
-      const proto = req.headers["x-forwarded-proto"] || "http";
-      const base = `${proto}://${req.headers.host || `127.0.0.1:${PORT}`}`;
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.status(200).json({
-        resource: `${base}/api/mcp`,
-        bearer_methods_supported: ["header"],
-        scopes_supported: ["vault:read", "payment:request", "x402:fetch"],
-        resource_documentation: `${base}/`,
-      });
-      return;
+      matchedWellKnownHandler = mcpHandler;
+      extraQuery.wellKnown = "oauth-protected-resource";
+      if (pathname.startsWith("/.well-known/oauth-protected-resource/")) {
+        extraQuery.resourcePath = pathname.slice("/.well-known/oauth-protected-resource/".length);
+      }
+    } else if (
+      pathname === "/.well-known/oauth-authorization-server" ||
+      pathname.startsWith("/.well-known/oauth-authorization-server/") ||
+      pathname === "/.well-known/openid-configuration"
+    ) {
+      matchedWellKnownHandler = oauthHandler;
+      extraQuery.endpoint = "metadata";
     }
 
-    // 1. Serverless API routes (8 total, matching Vercel Hobby limits)
-    const apiHandler = API_ROUTES[pathname];
+    // 1. Serverless API routes (9 total, matching Vercel Hobby limits)
+    const apiHandler = matchedWellKnownHandler || API_ROUTES[pathname];
     if (apiHandler) {
       res.setHeader("Cache-Control", "no-store, max-age=0");
-      req.query = Object.fromEntries(parsedUrl.searchParams.entries());
+      req.query = { ...Object.fromEntries(parsedUrl.searchParams.entries()), ...extraQuery };
       if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
         const rawBody = await readRequestBody(req);
-        try {
-          req.body = rawBody ? JSON.parse(rawBody) : {};
-        } catch {
+        const contentType = String(req.headers["content-type"] || "").toLowerCase();
+        if (contentType.includes("application/x-www-form-urlencoded")) {
           req.body = rawBody;
+        } else {
+          try {
+            req.body = rawBody ? JSON.parse(rawBody) : {};
+          } catch {
+            req.body = rawBody;
+          }
         }
       }
       try {
@@ -119,8 +140,11 @@ export function createWardGateServer() {
       return;
     }
 
-    // 2. Static files from public/
-    const relativePath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    // 2. Static files from public/ (including /oauth/authorize rewrite to index.html)
+    const relativePath =
+      pathname === "/" || pathname === "/oauth/authorize"
+        ? "index.html"
+        : pathname.replace(/^\/+/, "");
     const safePath = path.normalize(path.join(PUBLIC_DIR, relativePath));
     if (!safePath.startsWith(PUBLIC_DIR)) {
       res.status(403).end("Forbidden");

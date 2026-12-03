@@ -1,68 +1,119 @@
 <div align="center">
   <img src="public/assets/wardgate-logo.jpg" alt="WardGate Logo" width="108" height="108" />
   <h1>WardGate v2</h1>
-  <p><strong>Multi-User Non-Custodial AI Payment Firewall, Sybil-Hardened ERC-8004 Registry &amp; Streamable HTTP MCP Gateway.</strong></p>
+  <p><strong>Multi-User Non-Custodial AI Payment Firewall, Sybil-Hardened ERC-8004 v2 Registry &amp; Dual-Auth Streamable HTTP MCP Gateway</strong></p>
   <p>
     <strong>QDay Aevum Testnet (Chain ID <code>44005</code> / <code>0xABE5</code>)</strong> ·
     <strong><code>tUSD8</code> (6-Decimal ERC-20 + EIP-2612 Permit)</strong> ·
     <strong>EIP-1167 Personal Smart Vaults</strong> ·
-    <strong>MCP (<code>2025-03-26</code>) &amp; HTTP 402 (<code>x402</code>)</strong>
+    <strong>MCP OAuth 2.1 (Claude.ai &amp; ChatGPT) + Bearer (Cursor &amp; CLI)</strong> ·
+    <strong>HTTP 402 (<code>x402 v2</code>)</strong>
+  </p>
+  <p>
+    <a href="https://wardgate.vercel.app/">Live Web Console</a> ·
+    <a href="https://wardgate.vercel.app/#docs">Interactive Animated Docs</a> ·
+    <a href="docs/ARCHITECTURE_AND_MCP_GUIDE.md">Complete Architecture &amp; OAuth 2.1 Guide</a> ·
+    <a href="https://explorer-test.qday.info/address/0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b">QDay Explorer</a>
   </p>
 </div>
 
 ---
 
-## Overview
+<p align="center">
+  <img src="public/assets/docs/wardgate-architecture-anim.svg" alt="WardGate v2 Animated End-to-End Non-Custodial Architecture" width="100%" />
+</p>
 
-**WardGate v2** is a multi-user, non-custodial smart vault firewall and **Model Context Protocol (MCP)** payment gateway deployed live on the **QDay Aevum Testnet (`44005`)**. Any user can connect a desktop Web3 wallet (EIP-6963 multi-wallet discovery) directly in the browser—with zero self-hosting or CLI downloads—deploy their own isolated EIP-1167 smart vault (`~62k` gas), deposit and withdraw `tUSD8` (with 1-step EIP-2612 `Permit`), configure granular rolling spending limits and payment modes, and pair compatible AI agents (Claude Desktop, Cursor, Windsurf, VS Code, or custom MCP clients) without ever exposing their main wallet private keys.
+## What is WardGate v2?
+
+**WardGate v2** is a multi-user, non-custodial smart-contract payment firewall and **Model Context Protocol (MCP)** gateway deployed live on the **QDay Aevum Testnet (`44005`)**.
+
+Autonomous AI agents need to pay for paid APIs (`HTTP 402 / x402`), data feeds, and compute—but handing an LLM a raw wallet private key risks instant wallet drain from prompt injection, hallucinated recipients, Sybil-spoofed merchants, or infinite retry loops. WardGate solves this on-chain:
+
+1. **Isolated EIP-1167 Personal Smart Vaults:** Every user deploys and owns a dedicated minimal-proxy smart vault (`~62k` gas) via `WardGateVaultFactory`. Funds (`tUSD8`), session rules, allowlists/denylists, and pending escrow queues are 100% isolated per user.
+2. **Dual MCP Authenticator (`OAuth 2.1 + PKCE` & `Static Bearer`):**
+   - **Web AI Hosts (`Claude.ai` & `ChatGPT.com`):** Full **OAuth 2.1 Authorization Code + PKCE (`S256`)** flow with RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, RFC 9207 `iss` Issuer Identification, Client ID Metadata Documents (`CIMD`), Dynamic Client Registration (`DCR`), Web3 wallet consent (`/oauth/authorize`), and replay-safe refresh token rotation (`wg_oat_…` / `wg_ort_…`).
+   - **Desktop IDEs & CLIs (`Cursor`, `Claude Code`, `Antigravity`, `Windsurf`, `VS Code`):** 1-click static split-secret Bearer tokens (`Authorization: Bearer wg_mcp_…`).
+3. **Zero-Balance EIP-712 Session Keys + Split-Secret Wrapping:** Agent session keys hold **0 `tUSD8` and 0 `tQDAY`**, signing gasless EIP-712 `AgentPaymentRequest` structs relayed on-chain. Session keys are wrapped with `HKDF-SHA256(clientSecretShare || SERVER_PEPPER, salt, vaultAddress)` (`AES-256-GCM`); Turso never stores plaintext tokens or plaintext private keys.
+4. **4-Tier Rolling Budgets + Automatic vs. Manual Modes:** Enforces per-tx hard caps, auto-approve ceilings, cooldown intervals, and simultaneous **24h daily, 7d weekly, and 30d monthly** rolling limits.
+5. **Sybil-Hardened `ERC8004RegistryV2`:** Separates auditor attestations from settlement-verified 1-owner-1-vote community reviews and mathematically caps unattested counterparties at `<= 65/100` (pausing safely in Quarantine below the default `70` floor).
 
 ---
 
-## Core Architecture
+## Dual MCP Authenticator — Connect Claude.ai, ChatGPT & IDEs
 
-```mermaid
-flowchart LR
-    User["User Web3 Wallet (EIP-6963 / ERC-1271)"] -->|createVault / depositWithPermit / setPaymentMode / approveQuarantined| Factory["WardGateVaultFactory + Isolated WardGateVaultV2 Clone"]
-    MCP["AI Agent (Cursor / Claude / Custom MCP)"] -->|Bearer wg_mcp_... -> POST /api/mcp| Server["Vercel Stateless MCP + Turso HTTP"]
-    Server -->|HKDF(mcpToken + SERVER_PEPPER) -> EIP-712 Signature| Factory
-    Factory -->|evaluateTrust / recordVerifiedSettlement| RegV2["ERC8004RegistryV2 (Sybil-Hardened)"]
-    Factory -->|AUTOMATIC + Rules Pass: safeTransfer tUSD8| Merchant["API / Merchant"]
-    Factory -->|MANUAL_APPROVAL or Score < Floor: Reserve Pending| Queue["On-Chain Pending Approval Queue"]
-```
+<p align="center">
+  <img src="public/assets/docs/mcp-dual-auth-anim.svg" alt="Animated Dual MCP Authenticator Flow for Claude.ai, ChatGPT, and Desktop IDEs" width="100%" />
+</p>
 
-### 1. Multi-User Non-Custodial Isolation (`WardGateVaultFactory` + `WardGateVaultV2`)
-- **Isolated EIP-1167 Clones:** Every user deploys a deterministic minimal-proxy smart vault (`Clones.cloneDeterministic`) owned exclusively by their wallet.
-- **1-Step EIP-2612 `tUSD8` Deposits & Unreserved Withdrawals:** Supports gasless `Permit` signatures via `depositWithPermit(...)` alongside standard `deposit` and `withdraw` (protecting funds currently reserved in Pending Approvals).
-- **Strict Tenant Isolation:** On-chain funds, session keys, allowlists/denylists, and events live in separate vault contracts; off-chain MCP metadata in Turso is gated by **EIP-4361 Sign-In With Ethereum (SIWE)** + live `vault.owner()` verification.
+Web platforms (**Claude.ai** and **ChatGPT.com**) cannot read a local `mcp.json` static `Bearer` header—when connecting a remote MCP server, they challenge `POST /api/mcp`, inspect the `401 WWW-Authenticate` `resource_metadata` header, and run a browser-based **OAuth 2.1** flow. WardGate supports **both** authenticators on the exact same endpoint:
 
-### 2. Multi-Window Spending Limits & Automated Rules
-Each scoped agent session key enforces independent on-chain budgets in 6-decimal `tUSD8`:
-- **Per-Payment Hard Cap (`maxPerTx`)** and **Auto-Approve Ceiling (`autoApproveMaxTx`)**.
-- **Rolling Daily (`24h`), Weekly (`7d`), and Monthly (`30d`) Caps** (`0` = unlimited).
-- **Cooldown Interval (`cooldownSeconds`)**, **Personal Allowlist / Denylist**, and optional single-use cryptographic `intentHash` binding.
-- **Budget-Reserved Quarantine:** Pending items reserve window budget immediately on entry so spam cannot lock excess vault liquidity; `rejectQuarantined(qId)` refunds active window spend.
+### Option A — Connect on Claude.ai Web (`OAuth 2.1`)
+1. Open **Claude.ai → Settings → Connectors → Add custom connector**.
+2. Set **Remote MCP Server URL** to:
+   ```text
+   https://wardgate.vercel.app/api/mcp
+   ```
+   *(Leave OAuth Client ID / Secret blank — WardGate negotiates automatically via Dynamic Client Registration & Client ID Metadata Documents onto `https://claude.ai/api/mcp/auth_callback`.)*
+3. Click **Connect**. WardGate's **Web3 OAuth 2.1 Vault Consent** window (`/oauth/authorize`) opens in your browser.
+4. Connect your wallet on QDay Aevum (`44005`), review or adjust your on-chain spending caps (`Max/tx`, `24h`, `7d`, `30d`), and click **Authorize on-chain & connect Claude Web**.
 
-### 3. Dual Payment Execution Modes
-- **Automatic Mode (`PaymentMode.AUTOMATIC`):** Payments settle immediately in `tUSD8` when they satisfy all active window limits, stay `<= autoApproveMaxTx`, and target an allowlisted or high-trust ERC-8004 counterparty (`score >= minReputationScore`). Low-trust or above-ceiling requests route to Pending Approvals.
-- **Manual Approval Mode (`PaymentMode.MANUAL_APPROVAL`):** Every single payment request—regardless of counterparty trust score or allowlist status—remains pending on-chain (`QuarantineReason.MANUAL_MODE`) until the user explicitly clicks **Approve** or **Reject** on the website. The trust model never auto-executes in Manual mode.
+### Option B — Connect on ChatGPT.com Web (`OAuth 2.1` + RFC 9207)
+1. Open **ChatGPT → Settings → Connectors → Advanced Settings** and enable **Developer Mode**.
+2. Click **Create**, enter `https://wardgate.vercel.app/api/mcp`, and select **Authentication: OAuth** *(leave Client ID/Secret blank for automatic DCR, or generate optional confidential credentials in WardGate → AI Agents & MCP)*.
+3. Because WardGate advertises `"authorization_response_iss_parameter_supported": true` (RFC 9207) and returns `iss` on every callback, ChatGPT uses its clean global callback `https://chatgpt.com/connector_platform_oauth_redirect` and automatically renews access via `offline_access` rotating refresh tokens.
 
-### 4. Sybil-Hardened Reputation (`ERC8004RegistryV2`)
-Remediates v1 reputation manipulation vectors:
-- **Attested vs. Community Separation:** Client feedback can never overwrite auditor/protocol `attestedScore`.
-- **Settlement-Verified 1-Owner-1-Vote:** Only vault owners with factory-recorded settlements (`>= 0.05 tUSD8`) can submit feedback (`submitVerifiedFeedback`), replacing rather than stacking repeat votes.
-- **Bayesian Prior & Unattested Cap (`<= 65/100`):** Unattested counterparties are mathematically capped at `65/100` (below the default `70` auto-settlement floor), preventing Sybil self-wash attacks from unlocking automatic settlement.
-- **Transfer Laundering Reset:** Transferring an ERC-8004 Identity NFT automatically clears its attestation.
+### Option C — Connect Cursor, Claude Code, Antigravity, Windsurf or VS Code (`Bearer`)
+1. Open **WardGate → AI Agents & MCP → Cursor & CLI IDEs (Bearer Token)**.
+2. Set your session limits and click **Authorize on-chain & generate MCP config**.
+3. Copy the one-time `mcpServers` JSON into `~/.cursor/mcp.json`, `mcp_config.json`, or `.vscode/mcp.json`:
+   ```json
+   {
+     "mcpServers": {
+       "wardgate": {
+         "url": "https://wardgate.vercel.app/api/mcp",
+         "headers": {
+           "Authorization": "Bearer wg_mcp_<your_scoped_token>"
+         }
+       }
+     }
+   }
+   ```
 
-### 5. Split-Secret Remote MCP (`/api/mcp`) & `x402` Anti-Replay
-- **Streamable HTTP MCP (`2025-03-26`):** Exposes 6 tools at `POST /api/mcp` plus OAuth Protected Resource discovery (`/.well-known/oauth-protected-resource`):
-  1. `wardgate_get_vault_status`
-  2. `wardgate_check_counterparty_trust`
-  3. `wardgate_fetch_x402` (SSRF-guarded automatic HTTP 402 challenge/settlement/retry)
-  4. `wardgate_request_payment`
-  5. `wardgate_check_payment_status` (auto-completes `x402` unlock once owner approves)
-  6. `wardgate_list_payment_history`
-- **Split-Secret Session Key Wrapping:** Ephemeral session keys hold **zero `tUSD8` and zero `tQDAY`**, signing gasless EIP-712 `AgentPaymentRequest` payloads relayed on-chain. In Remote HTTP MCP mode, the session key is encrypted with `HKDF-SHA256(mcpToken || SERVER_PEPPER, salt, vaultAddress)` (`AES-256-GCM`); Turso stores only `SHA-256(mcpToken)` and ciphertext. Self-custody local EIP-712 signing is also supported.
-- **Atomic `x402` Receipt Anti-Replay:** Verified `(txHash, logIndex, resource)` proofs are atomically consumed in `consumed_x402_proofs`, blocking double-redemption (`PROOF_ALREADY_CONSUMED`).
+---
+
+## Visual Console Walkthrough
+
+| Dual MCP Authenticator (`AI Agents & MCP`) | Web3 OAuth 2.1 Consent (`/oauth/authorize`) |
+|---|---|
+| ![Dual MCP Authenticator](public/assets/screenshots/console-dual-mcp.png) | ![Web3 OAuth 2.1 Consent](public/assets/screenshots/console-oauth-consent.png) |
+| **1. Dual Authenticator Hub:** Copy the Remote MCP URL for Claude.ai & ChatGPT OAuth 2.1, verify live RFC 9728/8414 discovery, or switch tabs for 1-click IDE Bearer configs. | **2. Non-Custodial OAuth 2.1 Consent:** Verifies the requesting platform callback origin, lets you grant full policy-bounded or read-only scopes, and configures on-chain session caps. |
+
+| Agent Lab & 6-Check Firewall Trace | Vault & Policy (1-Step Permit + Execution Modes) |
+|---|---|
+| ![Agent Lab Firewall Trace](public/assets/screenshots/console-lab-trace.png) | ![Vault and Policy](public/assets/screenshots/console-vault-policy.png) |
+| **3. Live x402 & Attack Simulator:** Test attested `x402` settlements, unattested quarantine holds, `100x` prompt-injection blocks, and cooldown breakers with real-time trace inspection. | **4. Personal Smart Vault Controls:** Deposit `tUSD8` in 1 step via EIP-2612 `Permit`, toggle **Automatic** vs. **Manual Approval** mode, and trigger `emergencyRevokeAll()`. |
+
+---
+
+## 6-Gate On-Chain Firewall & Sybil-Hardened Reputation
+
+<p align="center">
+  <img src="public/assets/docs/firewall-6gate-anim.svg" alt="WardGateVaultV2 6-Gate On-Chain Firewall Pipeline" width="100%" />
+</p>
+
+Every `executeAgentPayment` call inside `WardGateVaultV2.sol` runs 6 deterministic checks on QDay Aevum (`44005`):
+1. **Session & Recipient Lists:** Verifies `sessionKey` is active and unexpired, rejects `denylistedRecipients`, and enforces `allowlistOnly` if enabled.
+2. **Cooldown Rate Breaker:** Reverts rapid-fire agent loops via `CooldownActive(readyAt)` at zero-gas `eth_call` preflight before wasting gas.
+3. **4-Tier Rolling Budgets:** Enforces `maxPerTx` plus simultaneous **24h (`dailyCap`), 7d (`weeklyCap`), and 30d (`monthlyCap`)** ceilings in 6-decimal `tUSD8`.
+4. **Single-Use Task & Intent Lock:** Marks `usedTaskIds[taskId] = true` against replay and verifies `keccak256(abi.encode(taskId, recipient, amount))` when `requirePreApprovedIntent` is active.
+5. **Execution Mode & `ERC8004RegistryV2` Routing:**
+   - **`PaymentMode.MANUAL_APPROVAL`:** Holds **100%** of requests in on-chain Quarantine (`QuarantineReason.MANUAL_MODE`) until the owner clicks **Approve** or **Reject**.
+   - **`PaymentMode.AUTOMATIC`:** Settles immediately only when `amount <= autoApproveMaxTx` and the counterparty is allowlisted or meets `minReputationScore` (`>= 70/100`).
+6. **Solvency-Isolated Quarantine:** Held requests reserve window budget immediately on entry and isolate `reservedQuarantine` from `withdraw()`, refunding window spend if rejected.
+
+<p align="center">
+  <img src="public/assets/docs/erc8004-sybil-shield-anim.svg" alt="ERC8004RegistryV2 Sybil-Hardened Bayesian Reputation Shield" width="100%" />
+</p>
 
 ---
 
@@ -77,42 +128,30 @@ Remediates v1 reputation manipulation vectors:
 | **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) | Canonical Batch Reader |
 | **Testbed Attested Oracle (`92/100`)** | [`0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`](https://explorer-test.qday.info/address/0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE) | Sandbox Reference (`/api/x402/trusted`) |
 | **Testbed Unattested Endpoint (`35/100`, cap `<= 65`)** | [`0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf`](https://explorer-test.qday.info/address/0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf) | Sandbox Reference (`/api/x402/untrusted`) |
-| **Legacy V1 `WardGateVault` / `ERC8004Registry`** | [`0x609A9D...2e31`](https://explorer-test.qday.info/address/0x609A9D897DB4c554a03d4304c8EF42b56ea32e31) · [`0xE3FdB0...5Ed7`](https://explorer-test.qday.info/address/0xE3FdB021493953C95F4c93bCCF83B762e4475Ed7) | Preserved V1 Reference |
 
 ---
 
-## Production vs. Sandbox Transparency Matrix
+## Streamable HTTP MCP Tools & OAuth 2.1 Endpoints
 
-| Feature / Component | Classification | Notes & Production Readiness |
+### MCP Tools (`POST /api/mcp`)
+| Tool | Required Scope | Description |
 |---|---|---|
-| **`WardGateVaultFactory` & `WardGateVaultV2`** | **On-Chain Production** | Non-custodial EIP-1167 user vaults, 24h/7d/30d limits, Automatic/Manual modes, EIP-2612 permit, EIP-712 session sigs, and kill-switches. |
-| **`ERC8004RegistryV2`** | **On-Chain Production** | Settlement-verified 1-owner-1-vote Bayesian scoring, unattested `<= 65` cap, and transfer attestation reset. |
-| **SIWE Auth, Split-Secret MCP & Turso Index** | **Backend Production** | Stateless EIP-4361 SIWE, `HKDF + AES-256-GCM` key wrapping, SSRF protection, and atomic `x402` proof anti-replay. |
-| **`/api/x402/trusted` & `/api/x402/untrusted`** | **Sandbox Testbed** | Real on-chain `x402` receipt verification, but serves synthetic reference oracle payloads for protocol testing (labeled **Sandbox Testbed** in UI). |
-| **Agent Lab Prompt-Injection Simulator** | **Sandbox Testbed** | Controlled `100x` inflation, recipient hijack & cooldown probes in `Agent Lab` that halt at zero-gas `eth_call` preflight. |
-| **Mainnet Hardening Roadmap** | **Pre-Mainnet Checklist** | External third-party Solidity audit, KMS-backed `RELAYER_PRIVATE_KEY` auto-topup monitor, and multi-auditor multisig governance on `ERC8004RegistryV2`. |
+| `wardgate_get_vault_status` | `vault:read` | Inspects `tUSD8` balances, `AUTOMATIC` vs `MANUAL_APPROVAL` mode, cooldown, and 24h/7d/30d caps. |
+| `wardgate_check_counterparty_trust` | `vault:read` | Evaluates vault allowlist/denylist + `ERC8004RegistryV2` score to predict settle, hold, or revert. |
+| `wardgate_fetch_x402` | `x402:fetch`, `payment:request` | SSRF-guarded HTTP 402 challenge, relayed EIP-712 vault settlement, and anti-replay proof unlock. |
+| `wardgate_request_payment` | `payment:request` | Executes a policy-bounded `tUSD8` transfer or reserves it in Quarantine for owner approval. |
+| `wardgate_check_payment_status` | `vault:read` | Checks a quarantined item's on-chain resolution and auto-completes `x402` unlock once approved. |
+| `wardgate_list_payment_history` | `vault:read` | Lists recent isolated settlements, pending holds, and blocked attempts for the user's vault. |
 
----
-
-## Connecting AI Agents via Browser & MCP
-
-1. **Connect Wallet & Deploy Personal Vault:** Open WardGate in your browser, connect MetaMask / Rabby / OKX via the EIP-6963 modal, and click **Create smart vault** (`~62k` gas on QDay Aevum `44005`).
-2. **Fund Vault Liquidity:** Open **Vault & Policy**, enter an amount of `tUSD8`, and deposit in 1 step via EIP-2612 `Permit`.
-3. **Pair MCP Agent in Browser:** Open **AI Agents & MCP**, set your per-payment, auto-approve, daily, weekly, and monthly limits, and click **Authorize on-chain & generate MCP config**.
-4. **Copy One-Time MCP Config:** Paste the generated `mcpServers` JSON into `~/.cursor/mcp.json`, `claude_desktop_config.json`, Windsurf, or VS Code:
-   ```json
-   {
-     "mcpServers": {
-       "wardgate": {
-         "url": "https://<your-domain>.vercel.app/api/mcp",
-         "headers": {
-           "Authorization": "Bearer wg_mcp_<your_scoped_token>"
-         }
-       }
-     }
-   }
-   ```
-5. **Instant Revocation:** Revoke any `wg_mcp_...` token off-chain in `<50ms` from **AI Agents & MCP**, or revoke session keys on-chain via `emergencyRevoke` / `emergencyRevokeAll`.
+### OAuth 2.1 & Discovery Endpoints
+| Endpoint | Standard | Purpose |
+|---|---|---|
+| `GET /.well-known/oauth-protected-resource` | RFC 9728 | Points MCP clients (`Claude.ai`, `ChatGPT`) to WardGate's authorization server and supported scopes. |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 / RFC 9207 | Publishes `/oauth/authorize`, `/api/oauth/token`, `/api/oauth/register`, PKCE `S256`, `iss`, and CIMD support. |
+| `POST /api/oauth/register` | RFC 7591 | Dynamic Client Registration for HTTPS callbacks (`claude.ai`, `chatgpt.com`) and loopback CLIs. |
+| `GET /oauth/authorize` | OAuth 2.1 + Web3 | Non-custodial Web3 wallet consent screen (EIP-6963 + SIWE + on-chain `configureSession`). |
+| `POST /api/oauth/token` | OAuth 2.1 + PKCE | Exchanges `authorization_code` (`S256`) and rotates `refresh_token` (`wg_oat_…` / `wg_ort_…`) with replay revocation. |
+| `POST /api/oauth/revoke` | RFC 7009 | Instantly revokes OAuth access/refresh grants and wipes split-secret session envelopes. |
 
 ---
 
@@ -120,56 +159,39 @@ Remediates v1 reputation manipulation vectors:
 
 ```text
 WardGate/
-├── api/                          # 8 Vercel Serverless Functions (Hobby-tier compliant)
+├── api/                          # 9 Vercel Serverless Functions (Hobby-tier compliant)
 │   ├── config.js                 # Network config, SIWE status & user vault discovery
 │   ├── auth.js                   # EIP-4361 SIWE challenge, ERC-1271 check & session cookies
-│   ├── agents.js                 # Multi-user vault indexing, split-secret MCP pairing & revoke
-│   ├── payments.js               # Isolated vault activity & EIP-712 self-custody relayer
-│   ├── mcp.js                    # Streamable HTTP MCP server (2025-03-26) + OAuth metadata
+│   ├── agents.js                 # Multi-user vault indexing, Bearer MCP pairing & revoke
+│   ├── oauth.js                  # OAuth 2.1 metadata, DCR, CIMD, Web3 approve, PKCE token & refresh
+│   ├── payments.js               # Isolated vault activity, verified resolutions & EIP-712 relayer
+│   ├── mcp.js                    # Streamable HTTP MCP (2025-11-25..2024-11-05) + Dual Authenticator
 │   ├── agent/execute.js          # Authenticated Sandbox testbed executor
 │   └── x402/{trusted,untrusted}.js
 ├── contracts/
 │   ├── WardGateVaultV2.sol       # Isolated per-user EIP-1167 smart vault implementation
 │   ├── WardGateVaultFactory.sol  # Deterministic minimal-proxy vault factory
-│   ├── ERC8004RegistryV2.sol     # Sybil-hardened identity & settlement-verified reputation
-│   ├── WardGateVault.sol         # Preserved v1 reference vault
-│   └── ERC8004Registry.sol       # Preserved v1 reference registry
-├── deployments/                  # Live QDay Aevum (44005) V1 & V2 deployment manifests
-├── lib/                          # Chain, Turso/SQLite DB, SIWE, HKDF/GCM envelope, relayer, MCP, SSRF, x402
-├── public/                       # Multi-user Web3 console (light/dark/auto theme, EIP-6963 modal, self-hosted fonts & ethers v6)
-├── scripts/                      # V1 & V2 deploy scripts, ABI exporter & live verification
+│   └── ERC8004RegistryV2.sol     # Sybil-hardened identity & settlement-verified Bayesian reputation
+├── docs/
+│   └── ARCHITECTURE_AND_MCP_GUIDE.md  # Deep-dive technical & OAuth 2.1 integration reference
+├── lib/                          # Chain, Turso/SQLite DB, SIWE, Split-Secret HKDF/GCM, relayer, MCP, SSRF, x402
+├── public/                       # Web3 console, OAuth 2.1 consent UI, animated SVG diagrams & live screenshots
+├── scripts/                      # Deploy, upgrade, ABI exporter & live verification scripts
 ├── server/dev-server.js          # Local Vercel-equivalent HTTP server (`npm run dev`)
-└── test/                         # 32 Hardhat contract tests + E2E MCP/SIWE/x402 protocol tests
+└── test/                         # 32 Hardhat Solidity tests + Full API / SIWE / OAuth 2.1 / MCP E2E suite
 ```
 
 ---
 
-## Quick Start & Vercel + Turso Deployment
+## Quick Start & Verification
 
 ```bash
 npm install
 cp .env.example .env
 npm run compile
-npm test               # 32 Hardhat Solidity tests (V1 + V2 isolation, windows, modes, Sybil defense)
-npm run test:protocol  # End-to-end SIWE, split-secret envelope, SSRF, x402 anti-replay & MCP tests
+npm test               # 32 Hardhat Solidity tests (isolation, rolling windows, modes, Sybil defense)
+npm run test:protocol  # End-to-end SIWE, OAuth 2.1 PKCE + Refresh Rotation, Bearer MCP, SSRF & x402 tests
 npm run dev            # Launch http://127.0.0.1:3000
 ```
 
-### Vercel Environment Variables
-Configure the following in Vercel Project Settings (**never** upload `DEPLOYER_PRIVATE_KEY` to Vercel):
-- `RPC_URL=https://rpc-test.qday.info`
-- `CHAIN_ID=44005`
-- `EXPLORER_URL=https://explorer-test.qday.info`
-- `TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483`
-- `MULTICALL3_ADDRESS=0xcA11bde05977b3631167028862bE2a173976CA11`
-- `REGISTRY_V2_ADDRESS=0x1fC682C2FaBEbDE51bE7Fe52129953F3964Bc15C`
-- `VAULT_V2_IMPLEMENTATION_ADDRESS=0x9e39A7e03a34B363debcd12F3472BD3e9eb82336`
-- `VAULT_FACTORY_ADDRESS=0xBbc7C81C07C9E75960aDAb5F6Ee94e639C24832b`
-- `TRUSTED_MERCHANT_ADDRESS=0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`
-- `UNTRUSTED_MERCHANT_ADDRESS=0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf`
-- `ATTACKER_ADDRESS=0x909e3A28EcbE7760108E1EeEB3E3598dff1cc13d`
-- `RELAYER_PRIVATE_KEY=<dedicated gas-only wallet funded with tQDAY, holding 0 tUSD8>`
-- `SERVER_PEPPER=<random 32-byte hex secret: openssl rand -hex 32>`
-- `SESSION_COOKIE_SECRET=<random 32-byte hex secret: openssl rand -hex 32>`
-- `TURSO_DATABASE_URL=libsql://<your-db>.turso.io`
-- `TURSO_AUTH_TOKEN=<your-turso-token>`
+See [docs/ARCHITECTURE_AND_MCP_GUIDE.md](docs/ARCHITECTURE_AND_MCP_GUIDE.md) for the complete protocol deep dive, cryptographic key-wrapping proofs, and step-by-step Claude.ai / ChatGPT connector walkthroughs.

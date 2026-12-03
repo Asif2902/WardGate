@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" role="img" aria-labelledby="wg-auth-title wg-auth-desc">
+  <title id="wg-auth-title">WardGate Dual MCP Authenticator — Web OAuth 2.1 vs Desktop Bearer</title>
+  <desc id="wg-auth-desc">Animated comparison of WardGate's two MCP authentication flows: OAuth 2.1 with PKCE S256, RFC 9728/8414/9207 discovery, and rotating refresh tokens for Claude.ai and ChatGPT.com, alongside static split-secret Bearer tokens for Cursor, Claude Code, and Antigravity.</desc>
+  <defs>
+    <linearGradient id="authBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C0A09"/>
+      <stop offset="100%" stop-color="#171528"/>
+    </linearGradient>
+    <style>
+      .h1 { font: 700 15px 'Inter', system-ui, sans-serif; fill: #FAFAF9; }
+      .sub { font: 500 11.5px 'Inter', system-ui, sans-serif; fill: #A8A29E; }
+      .lane-lbl { font: 700 11px ui-monospace, Consolas, monospace; letter-spacing: 0.04em; }
+      .card { fill: #1C1917; stroke: #3F3B38; stroke-width: 1.4; }
+      .card-indigo { fill: #1E1B4B; stroke: #818CF8; stroke-width: 1.6; }
+      .card-green { fill: #052E16; stroke: #4ADE80; stroke-width: 1.6; }
+      .t-main { font: 600 12.5px 'Inter', system-ui, sans-serif; fill: #FAFAF9; text-anchor: middle; }
+      .t-code { font: 500 10px ui-monospace, 'JetBrains Mono', Consolas, monospace; fill: #C7D2FE; text-anchor: middle; }
+      .t-muted { font: 500 10px 'Inter', system-ui, sans-serif; fill: #A8A29E; text-anchor: middle; }
+      .line-oauth { fill: none; stroke: #818CF8; stroke-width: 2; }
+      .line-bearer { fill: none; stroke: #38BDF8; stroke-width: 2; }
+      @keyframes moveOAuth {
+        0% { transform: translateX(0); opacity: 0; }
+        10% { opacity: 1; }
+        88% { transform: translateX(556px); opacity: 1; }
+        100% { transform: translateX(556px); opacity: 0; }
+      }
+      @keyframes moveBearer {
+        0% { transform: translateX(0); opacity: 0; }
+        10% { opacity: 1; }
+        88% { transform: translateX(556px); opacity: 1; }
+        100% { transform: translateX(556px); opacity: 0; }
+      }
+      .dot-oauth { animation: moveOAuth 4.4s ease-in-out infinite; }
+      .dot-bearer { animation: moveBearer 4.4s ease-in-out 2.2s infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .dot-oauth, .dot-bearer { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <rect width="920" height="330" rx="16" fill="url(#authBg)" stroke="#292524" stroke-width="1.5"/>
+  <text x="28" y="34" class="h1">Dual MCP Authenticator — Web Connectors (OAuth 2.1) &amp; Local IDEs (Bearer)</text>
+  <text x="28" y="54" class="sub">Both authenticators converge on the same non-custodial Split-Secret AES-256-GCM envelope &amp; WardGateVaultV2</text>
+
+  <!-- Lane 1: OAuth 2.1 Web Connectors -->
+  <text x="28" y="86" class="lane-lbl" fill="#A5B4FC">AUTHENTICATOR 1 · WEB CONNECTORS (CLAUDE.AI &amp; CHATGPT.COM)</text>
+  <path d="M 180 132 L 736 132" class="line-oauth"/>
+
+  <g transform="translate(28, 98)">
+    <rect width="152" height="68" rx="10" class="card"/>
+    <text x="76" y="25" class="t-main">Claude.ai / ChatGPT</text>
+    <text x="76" y="43" class="t-code">401 WWW-Authenticate</text>
+    <text x="76" y="58" class="t-muted">RFC 9728 Discovery</text>
+  </g>
+
+  <g transform="translate(212, 98)">
+    <rect width="158" height="68" rx="10" class="card-indigo"/>
+    <text x="79" y="25" class="t-main">DCR / CIMD + PKCE</text>
+    <text x="79" y="43" class="t-code">/oauth/authorize</text>
+    <text x="79" y="58" class="t-muted">S256 + RFC 9207 iss</text>
+  </g>
+
+  <g transform="translate(402, 98)">
+    <rect width="164" height="68" rx="10" class="card-indigo"/>
+    <text x="82" y="25" class="t-main">Web3 Wallet Consent</text>
+    <text x="82" y="43" class="t-code">configureSession()</text>
+    <text x="82" y="58" class="t-muted">SIWE + Vault Caps</text>
+  </g>
+
+  <g transform="translate(598, 98)">
+    <rect width="142" height="68" rx="10" class="card-indigo"/>
+    <text x="71" y="25" class="t-main">Rotating Tokens</text>
+    <text x="71" y="43" class="t-code">wg_oat_… / wg_ort_…</text>
+    <text x="71" y="58" class="t-muted">Replay-Safe Refresh</text>
+  </g>
+
+  <!-- Lane 2: Static Bearer IDEs -->
+  <text x="28" y="206" class="lane-lbl" fill="#7DD3FC">AUTHENTICATOR 2 · DESKTOP IDES &amp; CLIS (CURSOR / CLAUDE CODE / ANTIGRAVITY / VS CODE)</text>
+  <path d="M 180 252 L 736 252" class="line-bearer"/>
+
+  <g transform="translate(28, 218)">
+    <rect width="152" height="68" rx="10" class="card"/>
+    <rect width="152" height="68" rx="10" fill="none" stroke="#38BDF8" stroke-opacity="0.4"/>
+    <text x="76" y="25" class="t-main">WardGate Console</text>
+    <text x="76" y="43" class="t-code">AI Agents &amp; MCP</text>
+    <text x="76" y="58" class="t-muted">1-Click On-Chain Pair</text>
+  </g>
+
+  <g transform="translate(248, 218)">
+    <rect width="196" height="68" rx="10" class="card"/>
+    <text x="98" y="25" class="t-main">One-Time JSON Config</text>
+    <text x="98" y="43" class="t-code">Bearer wg_mcp_&lt;32B&gt;</text>
+    <text x="98" y="58" class="t-muted">Turso stores SHA-256 only</text>
+  </g>
+
+  <g transform="translate(492, 218)">
+    <rect width="248" height="68" rx="10" class="card"/>
+    <text x="124" y="25" class="t-main">Cursor · Claude Code · Antigravity</text>
+    <text x="124" y="43" class="t-code">POST /api/mcp (Streamable HTTP)</text>
+    <text x="124" y="58" class="t-muted">6 Scoped Vault &amp; x402 Tools</text>
+  </g>
+
+  <!-- Shared Convergence Vault Target -->
+  <path d="M 740 132 C 762 132, 762 192, 774 192" class="line-oauth"/>
+  <path d="M 740 252 C 762 252, 762 192, 774 192" class="line-bearer"/>
+
+  <g transform="translate(774, 142)">
+    <rect width="122" height="100" rx="12" class="card-green"/>
+    <text x="61" y="30" class="t-main">Split-Secret</text>
+    <text x="61" y="48" class="t-main">Unwrap</text>
+    <text x="61" y="68" class="t-code">SERVER_PEPPER</text>
+    <text x="61" y="84" class="t-muted">Zero DB Key Leak</text>
+  </g>
+
+  <!-- Animated Flow Dots -->
+  <circle cx="180" cy="132" r="5.5" fill="#A5B4FC" class="dot-oauth"/>
+  <circle cx="180" cy="252" r="5.5" fill="#38BDF8" class="dot-bearer"/>
+</svg>

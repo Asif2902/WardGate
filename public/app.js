@@ -37,6 +37,7 @@ const VIEW_META = {
   quarantine: { title: "Pending Approvals", showSummary: false, showVaultStrip: false },
   audit: { title: "Audit Log", showSummary: false, showVaultStrip: false },
   docs: { title: "Documentation", showSummary: false, showVaultStrip: false },
+  "oauth-consent": { title: "OAuth 2.1 Vault Consent", showSummary: false, showVaultStrip: true },
 };
 
 const HOLD_REASON_LABELS = {
@@ -98,6 +99,8 @@ const state = {
   lastTracePayload: null,
   lastMcpJsonText: "",
   lastMcpBundle: null,
+  activeMcpTab: "oauth",
+  oauthConsentContext: null,
   walletModalSelectedId: null,
   walletConnectPromise: null,
 };
@@ -649,7 +652,7 @@ async function logoutSiwe() {
 /* ==========================================================================
    Navigation & Sub-Tabs
    ========================================================================== */
-function switchView(viewName) {
+function switchView(viewName, { preserveScroll = false } = {}) {
   if (!VIEW_META[viewName]) return;
   state.activeView = viewName;
 
@@ -664,12 +667,16 @@ function switchView(viewName) {
     section.hidden = section.id !== `view-${viewName}`;
   });
 
-  $("topbar-title").textContent = VIEW_META[viewName].title;
+  const viewTitle = VIEW_META[viewName].title;
+  $("topbar-title").textContent = viewTitle;
+  document.title = `${viewTitle} | WardGate — AI Payment Firewall & MCP Gateway`;
   $("lab-lead").hidden = viewName !== "agent";
   $("vault-context-strip").hidden = !VIEW_META[viewName].showVaultStrip;
   $("vault-summary-card").hidden = !VIEW_META[viewName].showSummary;
   closeAllPopovers();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  if (!preserveScroll) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
 }
 
 function switchPolicyTab(tabName) {
@@ -678,9 +685,45 @@ function switchPolicyTab(tabName) {
     const active = btn.dataset.policyTab === tabName;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.tabIndex = active ? 0 : -1;
   });
   document.querySelectorAll(".wg-policy-panel").forEach((panel) => {
     panel.hidden = panel.id !== `policy-tab-${tabName}`;
+  });
+}
+
+function switchMcpTab(tabName) {
+  const next = tabName === "bearer" ? "bearer" : "oauth";
+  state.activeMcpTab = next;
+  document.querySelectorAll("[data-mcp-tab]").forEach((btn) => {
+    const active = btn.dataset.mcpTab === next;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.tabIndex = active ? 0 : -1;
+  });
+  const oauthPanel = $("mcp-panel-oauth");
+  const bearerPanel = $("mcp-panel-bearer");
+  if (oauthPanel) oauthPanel.hidden = next !== "oauth";
+  if (bearerPanel) bearerPanel.hidden = next !== "bearer";
+}
+
+function wireAccessibleTablistArrows(selector, activateFn) {
+  const tabs = Array.from(document.querySelectorAll(selector));
+  tabs.forEach((tab, idx) => {
+    const selected = tab.getAttribute("aria-selected") === "true";
+    tab.tabIndex = selected ? 0 : -1;
+    tab.addEventListener("keydown", (e) => {
+      if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      let nextIdx = idx;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabs.length - 1;
+      const targetTab = tabs[nextIdx];
+      targetTab.focus();
+      activateFn(targetTab);
+    });
   });
 }
 
@@ -2649,7 +2692,7 @@ function renderMcpAgentsTable() {
     .map((a) => {
       const onChainActive = state.sessionActiveByKey.get(a.sessionKeyAddress?.toLowerCase() || "");
       const isExpired = Boolean(a.expiresAt && Number(a.expiresAt) <= nowSec);
-      return `${a.id}:${a.agentName}:${a.tokenPrefix}:${a.revokedAt ? 1 : 0}:${isExpired ? 1 : 0}:${onChainActive === false ? 0 : 1}`;
+      return `${a.id}:${a.agentName}:${a.authMethod || "bearer"}:${a.tokenPrefix}:${a.revokedAt ? 1 : 0}:${isExpired ? 1 : 0}:${onChainActive === false ? 0 : 1}`;
     })
     .join("|");
 
@@ -2679,10 +2722,26 @@ function renderMcpAgentsTable() {
     );
 
     const tdToken = document.createElement("td");
-    tdToken.dataset.label = "Token";
-    tdToken.className = "wg-mono wg-muted";
+    tdToken.dataset.label = "Authenticator";
+    const isOAuth = agent.authMethod === "oauth";
+    const authWrap = document.createElement("div");
+    authWrap.className = "wg-actions-row";
+    authWrap.appendChild(
+      createBadge(
+        isOAuth ? "OAuth 2.1" : agent.custodyMode === "self_custody" ? "Self-custody" : "Bearer",
+        isOAuth ? "info" : "neutral"
+      )
+    );
+    const prefixSpan = document.createElement("span");
+    prefixSpan.className = "wg-mono wg-muted";
     const prefixStr = String(agent.tokenPrefix || "");
-    tdToken.textContent = prefixStr.includes("...") || prefixStr.endsWith("…") ? prefixStr : `${prefixStr}…`;
+    prefixSpan.textContent = isOAuth
+      ? agent.oauthClientName || prefixStr
+      : prefixStr.includes("...") || prefixStr.endsWith("…")
+        ? prefixStr
+        : `${prefixStr}…`;
+    authWrap.appendChild(prefixSpan);
+    tdToken.appendChild(authWrap);
 
     const isRevoked = Boolean(agent.revokedAt);
     const isExpired = agent.expiresAt && Number(agent.expiresAt) <= nowSec;
@@ -2710,7 +2769,7 @@ function renderMcpAgentsTable() {
 
     if (!isRevoked) {
       const revokeTokenBtn = createButton({
-        label: "Revoke token",
+        label: isOAuth ? "Revoke access" : "Revoke token",
         variant: "secondary",
         size: "sm",
         onClick: async (e) => {
@@ -3220,7 +3279,11 @@ async function inspectReputation(address) {
    Documentation Contracts Table & Callouts
    ========================================================================== */
 function populateDocsContent(cfg) {
-  $("mcp-server-url-inline").textContent = `${window.location.origin}/api/mcp`;
+  const mcpEndpointUrl = `${window.location.origin}/api/mcp`;
+  $("mcp-server-url-inline").textContent = mcpEndpointUrl;
+  if ($("input-oauth-mcp-url")) {
+    $("input-oauth-mcp-url").value = mcpEndpointUrl;
+  }
 
   const fmtPrice = (val) => `${Number(val).toFixed(2)} tUSD8`;
   if (cfg.pricing?.trustedFormatted) {
@@ -3309,9 +3372,145 @@ function populateDocsContent(cfg) {
     createCallout({
       tone: "danger",
       title: "Dual-layer emergency revocation",
-      body: "Revoke individual MCP bearer tokens off-chain in under 50ms, or call emergencyRevokeAll() on your smart vault to disable every agent session key on-chain in one transaction.",
+      body: "Revoke individual OAuth 2.1 grants or MCP bearer tokens off-chain in under 50ms, or call emergencyRevokeAll() on your smart vault to disable every agent session key on-chain in one transaction.",
     })
   );
+}
+
+/* ==========================================================================
+   Web3 OAuth 2.1 Consent Flow (/oauth/authorize) & Initial URL Routing
+   ========================================================================== */
+async function computeSha256Base64Url(inputAscii) {
+  const data = new TextEncoder().encode(inputAscii);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  const bytes = new Uint8Array(digest);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function enterOAuthConsentFlow(searchParams, { isPreview = false } = {}) {
+  switchView("oauth-consent");
+
+  const errSlot = $("oauth-consent-error");
+  const bodyEl = $("oauth-consent-body");
+  const badgeSlot = $("oauth-consent-platform-badge");
+  const approveBtn = $("btn-oauth-approve");
+  const denyBtn = $("btn-oauth-deny");
+
+  const clientId = searchParams.get("client_id") || "";
+  const redirectUri = searchParams.get("redirect_uri") || "";
+  const responseType = searchParams.get("response_type") || "code";
+  const codeChallenge = searchParams.get("code_challenge") || "";
+  const codeChallengeMethod = searchParams.get("code_challenge_method") || "S256";
+  const stateParam = searchParams.get("state") || "";
+  const scopeParam = searchParams.get("scope") || "";
+  const resourceParam = searchParams.get("resource") || "";
+
+  state.oauthConsentContext = {
+    isPreview,
+    clientId,
+    redirectUri,
+    responseType,
+    codeChallenge,
+    codeChallengeMethod,
+    state: stateParam,
+    scope: scopeParam,
+    resource: resourceParam,
+    verified: false,
+  };
+
+  if (denyBtn) {
+    denyBtn.textContent = isPreview ? "Back to AI Agents & MCP" : "Deny & return";
+  }
+
+  const qs = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: responseType,
+    code_challenge: codeChallenge,
+    code_challenge_method: codeChallengeMethod,
+    scope: scopeParam,
+    resource: resourceParam,
+  });
+
+  const infoRes = await apiFetch(`/api/oauth/client-info?${qs.toString()}`);
+  if (!infoRes.ok || !infoRes.json?.ok) {
+    errSlot.replaceChildren(
+      createCallout({
+        tone: "danger",
+        title: "OAuth 2.1 authorization request rejected",
+        body:
+          infoRes.json?.errorDescription ||
+          infoRes.json?.error ||
+          "Invalid OAuth 2.1 parameters (check client_id, redirect_uri, and PKCE S256 challenge).",
+      })
+    );
+    errSlot.hidden = false;
+    bodyEl.hidden = true;
+    return;
+  }
+
+  errSlot.hidden = true;
+  bodyEl.hidden = false;
+  const info = infoRes.json;
+  state.oauthConsentContext.verified = true;
+  state.oauthConsentContext.clientName = info.client.clientName;
+
+  badgeSlot.replaceChildren(
+    createBadge(
+      isPreview ? `Preview · ${info.client.platformBadge}` : info.client.platformBadge,
+      isPreview ? "warning" : "info"
+    )
+  );
+  $("oauth-consent-client-name").textContent = info.client.clientName;
+  $("oauth-consent-origin").textContent = info.client.redirectOrigin || info.client.redirectUri;
+  $("oauth-consent-resource").textContent = info.resource || `${window.location.origin}/api/mcp`;
+  $("input-oauth-agent-label").value = `${info.client.clientName}`;
+  if ($("btn-oauth-approve-label")) {
+    $("btn-oauth-approve-label").textContent = isPreview
+      ? "Authorize on-chain (preview grant)"
+      : `Authorize on-chain & connect ${info.client.platformBadge}`;
+  }
+  if (approveBtn) approveBtn.disabled = false;
+}
+
+async function initRouteFromUrl() {
+  const url = new URL(window.location.href);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+
+  if (path === "/oauth/authorize" || url.searchParams.get("oauth_authorize") === "1") {
+    await enterOAuthConsentFlow(url.searchParams, {
+      isPreview: url.searchParams.get("preview") === "1",
+    });
+    return;
+  }
+
+  const viewParam = url.searchParams.get("view");
+  const hashClean = (url.hash || "").replace(/^#/, "").trim();
+
+  if (viewParam && VIEW_META[viewParam]) {
+    switchView(viewParam);
+    return;
+  }
+  if (hashClean === "lab" || hashClean === "agent") {
+    switchView("agent");
+  } else if (hashClean === "policy" || hashClean === "vault") {
+    switchView("policy");
+  } else if (hashClean === "mcp" || hashClean === "agents") {
+    switchView("mcp");
+  } else if (hashClean === "quarantine" || hashClean === "queue") {
+    switchView("quarantine");
+  } else if (hashClean === "audit") {
+    switchView("audit");
+  } else if (hashClean === "docs" || hashClean.startsWith("doc-sec-")) {
+    switchView("docs", { preserveScroll: hashClean.startsWith("doc-sec-") });
+    if (hashClean.startsWith("doc-sec-")) {
+      requestAnimationFrame(() => {
+        document.getElementById(hashClean)?.scrollIntoView({ behavior: "smooth" });
+      });
+    }
+  }
 }
 
 /* ==========================================================================
@@ -3415,10 +3614,16 @@ function wireEvents() {
   });
   $("btn-lab-open-mcp").addEventListener("click", () => switchView("mcp"));
 
-  // Vault & Policy internal tabs
+  // Vault & Policy internal tabs + MCP Dual Authenticator tabs (with WAI-ARIA keyboard roving focus)
   document.querySelectorAll("[data-policy-tab]").forEach((btn) => {
     btn.addEventListener("click", () => switchPolicyTab(btn.dataset.policyTab));
   });
+  wireAccessibleTablistArrows("[data-policy-tab]", (tab) => switchPolicyTab(tab.dataset.policyTab));
+
+  document.querySelectorAll("[data-mcp-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchMcpTab(btn.dataset.mcpTab));
+  });
+  wireAccessibleTablistArrows("[data-mcp-tab]", (tab) => switchMcpTab(tab.dataset.mcpTab));
 
   // Session alert banner shortcut
   $("btn-configure-new-session").addEventListener("click", () => {
@@ -4480,6 +4685,341 @@ function wireEvents() {
     copyText(state.lastMcpJsonText || $("mcp-generated-json").textContent, "MCP JSON configuration")
   );
 
+  // Dual MCP Authenticator — OAuth 2.1 Discovery, Preview, Manual Client Generator & Consent Form
+  $("btn-copy-oauth-mcp-url")?.addEventListener("click", () =>
+    copyText($("input-oauth-mcp-url")?.value || `${window.location.origin}/api/mcp`, "Remote MCP URL")
+  );
+
+  $("btn-verify-oauth-discovery")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const statusBox = $("oauth-discovery-status");
+    setButtonLoading(btn, true);
+    try {
+      const origin = window.location.origin;
+      const [probe401, prmRes, asRes] = await Promise.all([
+        fetch(`${origin}/api/mcp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+        }),
+        fetch(`${origin}/.well-known/oauth-protected-resource`),
+        fetch(`${origin}/.well-known/oauth-authorization-server`),
+      ]);
+
+      const wwwAuth = probe401.headers.get("www-authenticate") || "";
+      const prm = await prmRes.json().catch(() => ({}));
+      const asMeta = await asRes.json().catch(() => ({}));
+
+      if (probe401.status !== 401 || !wwwAuth.includes("resource_metadata=")) {
+        throw new Error("MCP 401 challenge did not advertise RFC 9728 resource_metadata.");
+      }
+      if (!Array.isArray(prm.authorization_servers) || prm.authorization_servers.length === 0) {
+        throw new Error("Protected Resource Metadata missing authorization_servers.");
+      }
+      if (
+        !asMeta.authorization_endpoint ||
+        !asMeta.token_endpoint ||
+        !asMeta.registration_endpoint ||
+        !asMeta.authorization_response_iss_parameter_supported ||
+        !asMeta.client_id_metadata_document_supported
+      ) {
+        throw new Error("Authorization Server Metadata incomplete.");
+      }
+
+      statusBox.replaceChildren(
+        createCallout({
+          tone: "success",
+          title: "OAuth 2.1 + PKCE + RFC 9728 / 8414 / 9207 verified",
+          body: `401 WWW-Authenticate advertised resource_metadata · Issuer ${asMeta.issuer} · DCR (${asMeta.registration_endpoint}) & CIMD enabled for Claude.ai and ChatGPT.com.`,
+        })
+      );
+      statusBox.hidden = false;
+    } catch (err) {
+      statusBox.replaceChildren(
+        createCallout({
+          tone: "danger",
+          title: "OAuth 2.1 discovery check failed",
+          body: err.message || String(err),
+        })
+      );
+      statusBox.hidden = false;
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-preview-oauth-consent")?.addEventListener("click", async () => {
+    const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+    const verifier = Array.from(verifierBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const challenge = await computeSha256Base64Url(verifier);
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: "wardgate-mcp-public",
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: "vault:read payment:request x402:fetch offline_access",
+      state: "preview_state_demo",
+      resource: `${window.location.origin}/api/mcp`,
+    });
+    await enterOAuthConsentFlow(params, { isPreview: true });
+  });
+
+  $("select-oauth-preset-platform")?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    const input = $("input-oauth-custom-callback");
+    if (!input) return;
+    if (val !== "custom") {
+      input.value = val;
+    } else {
+      input.value = "";
+      input.focus();
+    }
+  });
+
+  $("btn-generate-oauth-client")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const box = $("oauth-generated-client-box");
+    const callbackUri = ($("input-oauth-custom-callback")?.value || "").trim();
+    if (!callbackUri) {
+      showToast("warning", "Enter a valid HTTPS callback Redirect URI first.");
+      return;
+    }
+    setButtonLoading(btn, true);
+    try {
+      const regRes = await apiFetch("/api/oauth/register", {
+        method: "POST",
+        body: {
+          client_name: callbackUri.includes("chatgpt.com")
+            ? "ChatGPT Custom Connector"
+            : callbackUri.includes("claude.")
+              ? "Claude Custom Connector"
+              : "Custom MCP OAuth Connector",
+          redirect_uris: [callbackUri],
+          token_endpoint_auth_method: "client_secret_post",
+        },
+      });
+      if (!regRes.ok || !regRes.json?.client_id) {
+        throw new Error(regRes.json?.error_description || regRes.json?.error || "Failed to register OAuth client.");
+      }
+
+      const cid = regRes.json.client_id;
+      const csec = regRes.json.client_secret || "";
+      box.textContent = "";
+
+      const makeRow = (label, val) => {
+        const row = document.createElement("div");
+        row.className = "wg-hash-row";
+        const lbl = document.createElement("span");
+        lbl.className = "wg-hash-row__label";
+        lbl.textContent = label;
+        const right = document.createElement("div");
+        right.className = "wg-actions-row";
+        const code = document.createElement("code");
+        code.className = "wg-inline-code";
+        code.textContent = val;
+        const cp = createButton({
+          label: "Copy",
+          variant: "secondary",
+          size: "sm",
+          onClick: () => copyText(val, label),
+        });
+        right.append(code, cp);
+        row.append(lbl, right);
+        return row;
+      };
+
+      box.append(
+        makeRow("OAuth Client ID", cid),
+        makeRow("OAuth Client Secret (copy once)", csec),
+        makeRow("Allowed Redirect URI", callbackUri)
+      );
+      box.hidden = false;
+      showToast("success", "Generated confidential OAuth 2.1 Client ID & Secret.");
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("btn-oauth-deny")?.addEventListener("click", async (e) => {
+    const ctx = state.oauthConsentContext;
+    if (!ctx || ctx.isPreview) {
+      switchView("mcp");
+      return;
+    }
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true);
+    try {
+      const res = await apiFetch("/api/oauth/approve", {
+        method: "POST",
+        body: {
+          decision: "deny",
+          client_id: ctx.clientId,
+          redirect_uri: ctx.redirectUri,
+          state: ctx.state,
+        },
+      });
+      if (res.ok && res.json?.redirectUrl) {
+        window.location.replace(res.json.redirectUrl);
+        return;
+      }
+      switchView("mcp");
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  $("form-oauth-consent")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!validateFormWithFocus(e.currentTarget)) return;
+    const ctx = state.oauthConsentContext;
+    if (!ctx || !ctx.verified) {
+      showToast("error", "Missing verified OAuth 2.1 authorization context.");
+      return;
+    }
+
+    const btn = $("btn-oauth-approve");
+    setButtonLoading(btn, true);
+    try {
+      const agentName = $("input-oauth-agent-label").value.trim() || ctx.clientName || "OAuth MCP Agent";
+      const scopeMode =
+        document.querySelector('input[name="oauth_scope_mode"]:checked')?.value === "readonly"
+          ? "readonly"
+          : "full";
+
+      const maxPerTx = ethers.parseUnits($("input-oauth-max-tx").value.trim(), 6);
+      const autoApproveMaxTx = ethers.parseUnits($("input-oauth-auto-max").value.trim(), 6);
+      const dailyCap = ethers.parseUnits($("input-oauth-daily").value.trim() || "0", 6);
+      const weeklyCap = ethers.parseUnits($("input-oauth-weekly").value.trim() || "0", 6);
+      const monthlyCap = ethers.parseUnits($("input-oauth-monthly").value.trim() || "0", 6);
+      const cooldownSeconds = BigInt($("input-oauth-cooldown").value.trim() || "5");
+      const minReputationScore = Number($("input-oauth-min-rep").value.trim() || "70");
+      const days = Number($("input-oauth-days").value.trim() || "14");
+
+      if (autoApproveMaxTx > maxPerTx) {
+        throw new Error("Auto-approve ceiling must be less than or equal to Max per payment.");
+      }
+      if (dailyCap > 0n && dailyCap < maxPerTx) {
+        throw new Error("Daily cap must be 0 (unlimited) or at least Max per payment.");
+      }
+      const minWeek = dailyCap > 0n ? dailyCap : maxPerTx;
+      if (weeklyCap > 0n && weeklyCap < minWeek) {
+        throw new Error("Weekly cap must be 0 (unlimited) or at least Daily cap.");
+      }
+      const minMonth = weeklyCap > 0n ? weeklyCap : minWeek;
+      if (monthlyCap > 0n && monthlyCap < minMonth) {
+        throw new Error("Monthly cap must be 0 (unlimited) or at least Weekly cap.");
+      }
+
+      const signer = await requireSigner();
+      await discoverUserVaults();
+      await ensureSiweAuthenticated();
+
+      let nowChainSec = Math.floor(Date.now() / 1000);
+      try {
+        const latestBlock = await state.rpcProvider?.getBlock("latest");
+        if (latestBlock?.timestamp) nowChainSec = Number(latestBlock.timestamp);
+      } catch {}
+      const expiresAt = BigInt(nowChainSec + days * 86400);
+
+      const sessionWallet = ethers.Wallet.createRandom();
+      const sessionCfg = {
+        sessionKey: sessionWallet.address,
+        expiresAt,
+        cooldownSeconds,
+        minReputationScore,
+        maxPerTx,
+        autoApproveMaxTx,
+        dailyCap,
+        weeklyCap,
+        monthlyCap,
+        allowlistOnly: false,
+        requirePreApprovedIntent: false,
+      };
+
+      let vaultAddr = state.activeVaultAddress;
+      if (vaultAddr && ethers.isAddress(vaultAddr)) {
+        const { vault } = getWriteContracts(signer, vaultAddr);
+        showToast("info", `Confirm scoped OAuth session key ${shortHash(sessionWallet.address)} in your wallet…`);
+        const tx = await vault.configureSession(sessionCfg);
+        showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+        await waitTxConfirmed(tx);
+      } else {
+        const { factory } = getWriteContracts(signer, null);
+        if (!factory) throw new Error("WardGateVaultFactory is not configured on this network.");
+        showToast("info", "Deploying your personal smart vault & authorizing OAuth session in 1 step…");
+        const tx = await factory.createVaultWithSession(state.paymentMode || 0, sessionCfg);
+        showToast("info", "Confirming new vault & OAuth session on QDay Aevum…", tx.hash);
+        await waitTxConfirmed(tx);
+        await discoverUserVaults();
+        vaultAddr = requireActiveVaultAddress();
+      }
+
+      let approveRes = await apiFetch("/api/oauth/approve", {
+        method: "POST",
+        body: {
+          decision: "approve",
+          client_id: ctx.clientId,
+          redirect_uri: ctx.redirectUri,
+          code_challenge: ctx.codeChallenge,
+          code_challenge_method: ctx.codeChallengeMethod,
+          state: ctx.state,
+          scope: ctx.scope,
+          resource: ctx.resource,
+          scopeMode,
+          vaultAddress: vaultAddr,
+          sessionKeyAddress: sessionWallet.address,
+          sessionPrivateKey: sessionWallet.privateKey,
+          agentName,
+        },
+      });
+      if (approveRes.status === 401) {
+        saveStoredSiwe(null, null);
+        await ensureSiweAuthenticated();
+        approveRes = await apiFetch("/api/oauth/approve", {
+          method: "POST",
+          body: {
+            decision: "approve",
+            client_id: ctx.clientId,
+            redirect_uri: ctx.redirectUri,
+            code_challenge: ctx.codeChallenge,
+            code_challenge_method: ctx.codeChallengeMethod,
+            state: ctx.state,
+            scope: ctx.scope,
+            resource: ctx.resource,
+            scopeMode,
+            vaultAddress: vaultAddr,
+            sessionKeyAddress: sessionWallet.address,
+            sessionPrivateKey: sessionWallet.privateKey,
+            agentName,
+          },
+        });
+      }
+
+      if (!approveRes.ok || !approveRes.json?.ok || !approveRes.json?.redirectUrl) {
+        throw new Error(approveRes.json?.error || "Failed to issue OAuth 2.1 authorization code.");
+      }
+
+      await refreshLiveState();
+      if (ctx.isPreview) {
+        showToast("success", "Preview OAuth 2.1 grant authorized on-chain! Returning to AI Agents & MCP.");
+        switchView("mcp");
+        return;
+      }
+
+      showToast("success", `Redirecting back to ${ctx.clientName || "MCP client"}…`);
+      window.location.replace(approveRes.json.redirectUrl);
+    } catch (err) {
+      const decoded = decodeError(err);
+      showToast("error", decoded.detail, null, decoded.title);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
   // Audit Log Controls & Drawer
   document.querySelectorAll(".wg-segmented__btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -4620,6 +5160,7 @@ async function bootstrapApp() {
   });
 
   await state.wallet.tryAutoReconnect();
+  await initRouteFromUrl();
   await refreshLiveState();
   if (ethers.isAddress($("input-rep-address").value)) {
     await inspectReputation($("input-rep-address").value).catch(() => {});
