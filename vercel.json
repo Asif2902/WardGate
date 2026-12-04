@@ -46,6 +46,14 @@
     {
       "source": "/api/oauth/:endpoint",
       "destination": "/api/oauth?endpoint=:endpoint"
+    },
+    {
+      "source": "/api/x402/demo/:service",
+      "destination": "/api/x402/demo?service=:service"
+    },
+    {
+      "source": "/demos",
+      "destination": "/demos.html"
     }
   ],
   "headers": [

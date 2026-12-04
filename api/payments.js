@@ -105,11 +105,11 @@ export default async function handler(req, res) {
     // 2. Owner records on-chain Quarantine Approve / Reject resolution from browser UI (verified on-chain)
     if (action === "record_resolution") {
       const session = getAuthenticatedSession(req);
-      if (!session) {
-        return res.status(401).json({ ok: false, error: "Wallet sign-in required." });
-      }
-
       const { vaultAddress, qId, status, txHash } = body;
+      const hasTxProof = txHash !== undefined && txHash !== null && String(txHash).trim() !== "";
+      if (!session && !hasTxProof) {
+        return res.status(401).json({ ok: false, error: "Wallet sign-in or confirmed resolution txHash required." });
+      }
       const numericQId = Number(qId);
       if (
         !ethers.isAddress(vaultAddress) ||
@@ -129,7 +129,7 @@ export default async function handler(req, res) {
       const checksumVault = ethers.getAddress(vaultAddress);
       const vault = getVaultV2Contract(checksumVault, provider);
       const onChainOwner = await vault.owner();
-      if (onChainOwner.toLowerCase() !== session.address.toLowerCase()) {
+      if (session && onChainOwner.toLowerCase() !== session.address.toLowerCase()) {
         return res.status(403).json({ ok: false, error: "Only the vault owner can update resolution metadata." });
       }
 

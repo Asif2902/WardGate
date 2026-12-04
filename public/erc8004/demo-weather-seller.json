@@ -1,0 +1,9 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "[DEMO SELLER] Aevum Weather Telemetry API",
+  "description": "Demo Seller #1 for WardGate x402 verification on QDay Aevum Testnet (0.05 tUSD8, trusted seller).",
+  "endpoints": [
+    { "name": "x402", "endpoint": "/api/x402/demo/weather" }
+  ],
+  "demoSeller": true
+}

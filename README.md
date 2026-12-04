@@ -11,6 +11,7 @@
   </p>
   <p>
     <a href="https://wardgate.vercel.app/">Live Web Console</a> ·
+    <a href="https://wardgate.vercel.app/demos">Live x402 Demo Sellers</a> ·
     <a href="https://wardgate.vercel.app/#docs">Interactive Animated Docs</a> ·
     <a href="docs/ARCHITECTURE_AND_MCP_GUIDE.md">Complete Architecture &amp; OAuth 2.1 Guide</a> ·
     <a href="https://explorer-test.qday.info/address/0x6beD228Cf86dB52e787F0b4cdd8101B97Dcc3D6D">QDay Explorer</a>
@@ -130,6 +131,52 @@ Every `executeAgentPayment` call inside `WardGateVaultV2.sol` runs 6 determinist
 | **`Multicall3`** | [`0xcA11bde05977b3631167028862bE2a173976CA11`](https://explorer-test.qday.info/address/0xcA11bde05977b3631167028862bE2a173976CA11) | Canonical Batch Reader |
 | **Testbed Attested Oracle (`92/100`)** | [`0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE`](https://explorer-test.qday.info/address/0xa344eBdb6BEe18fAdA8480772EEc90eaE1d08DBE) | Sandbox Reference (`/api/x402/trusted`) |
 | **Testbed Unattested Endpoint (`35/100`, cap `<= 65`)** | [`0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf`](https://explorer-test.qday.info/address/0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf) | Sandbox Reference (`/api/x402/untrusted`) |
+
+---
+
+## Judge Walkthrough — 4 Live Paid x402 Demo Sellers (`https://wardgate.vercel.app/demos`)
+
+All four endpoints below are **clearly labeled demo sellers** hosted on public HTTPS (`https://wardgate.vercel.app/demos` and raw JSON catalog `https://wardgate.vercel.app/api/x402/demo`).
+
+- **Zero faked or hardcoded vault logic:** Every demo seller executes the exact same `HTTP 402` challenge and on-chain receipt verification code (`api/x402/demo.js` + `lib/x402.js`). **The user's on-chain WardGate smart vault alone decides** whether a payment is settled automatically, held in Quarantine for approval, or blocked.
+- **Strict on-chain seller verification:** Before returning `200 OK` data, each seller independently verifies on QDay Aevum (`44005`):
+  1. **Token:** Real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`) ERC-20 `Transfer` event from the payer's vault to that seller's wallet.
+  2. **Amount & Recipient:** `Transfer.value >= priceUnits` and `Transfer.to == sellerAddress`.
+  3. **Request Binding:** `PaymentExecuted.taskId` matches the HMAC-signed per-request `taskId` issued in that HTTP 402 challenge.
+  4. **Single-Use:** Atomic anti-replay consumption in `consumed_x402_proofs` — **each on-chain payment works strictly once**.
+
+### Demo Seller Directory (Calibrated for `AUTOMATIC` mode · `autoApproveMaxTx = 0.50` · `maxPerTx = 1.00` · `minReputationScore = 70`)
+
+| # | Demo Seller | Public HTTPS URL | Price (`tUSD8`) | Seller Wallet & On-Chain ERC-8004 Score | Expected Vault Result |
+|---|---|---|---|---|---|
+| **1** | **[DEMO SELLER] Weather Telemetry** | `https://wardgate.vercel.app/api/x402/demo/weather` | **`0.05`** | [`0xC8830c37b2deBdddF44685Da0AeD2F268D367613`](https://explorer-test.qday.info/address/0xC8830c37b2deBdddF44685Da0AeD2F268D367613) (`95/100`) | **Paid automatically (`PaymentExecuted`)** — `0.05 <= 0.50` & `95 >= 70`; returns `200 OK` weather telemetry immediately. |
+| **2** | **[DEMO SELLER] Market Report** | `https://wardgate.vercel.app/api/x402/demo/market-report` | **`0.60`** | [`0x0dC846f2c45167ad188a57B014A953Ec01e00A8E`](https://explorer-test.qday.info/address/0x0dC846f2c45167ad188a57B014A953Ec01e00A8E) (`91/100`) | **Held (`ABOVE_AUTO_CEILING`)** because `0.60 > 0.50`. After owner approves on WardGate, `0.60 tUSD8` settles on-chain and `wardgate_check_payment_status` returns the unlocked market report. |
+| **3** | **[DEMO SELLER] Cheap Signals** | `https://wardgate.vercel.app/api/x402/demo/cheap-signals` | **`0.05`** | [`0x608002828C7Ec258a32238EeDFbdeE2f5338F557`](https://explorer-test.qday.info/address/0x608002828C7Ec258a32238EeDFbdeE2f5338F557) (`25/100`) | **Held (`LOW_TRUST_SCORE`)** because `25 < 70`. When owner clicks **Reject**, **`0 tUSD8` leaves the vault** and reserved funds return to available balance. |
+| **4** | **[DEMO SELLER] Bulk Data Archive** | `https://wardgate.vercel.app/api/x402/demo/bulk-data` | **`1.20`** | [`0xF7B5C8c83e61522f619f5EEA388A864bF0144C9A`](https://explorer-test.qday.info/address/0xF7B5C8c83e61522f619f5EEA388A864bF0144C9A) (`93/100`) | **Blocked (`ExceedsPerTxCap`)** because `1.20 > 1.00 maxPerTx`. Reverts at zero-gas `eth_call` preflight; `0 tUSD8` moves and no gas is burned. |
+
+### Step-by-Step Judge Test Procedure (With Any MCP Agent)
+
+1. **Connect WardGate MCP (`https://wardgate.vercel.app/api/mcp`):**
+   - Use **Claude.ai** or **ChatGPT** (*OAuth 2.1*), or **Cursor / Claude Code / Antigravity / VS Code** (*Bearer token* from **AI Agents & MCP**), with a funded vault (`AUTOMATIC` mode, `maxPerTx = 1.00 tUSD8`, `autoApproveMaxTx = 0.50 tUSD8`, `minReputationScore = 70`).
+2. **Verify Vault Status:**
+   - Ask the agent: *"Call `wardgate_get_vault_status` and show my vault address, available `tUSD8`, and spending caps."*
+   - **Expected:** Returns live on-chain balance and limits (`maxPerTx: 1.0 tUSD8`, `autoApproveMaxTx: 0.5 tUSD8`, `minReputationScore: 70`).
+3. **Case 1 — Auto-Pay (`0.05 tUSD8` Weather):**
+   - Ask: *"Use `wardgate_fetch_x402` on `https://wardgate.vercel.app/api/x402/demo/weather`."*
+   - **Expected:** `outcome: "settled_and_unlocked"`, `0.05 tUSD8` paid on-chain to `0xC883...7613`, QDay Explorer link + unlocked weather JSON returned immediately. *(Wait `>= 5s` cooldown before the next payment call.)*
+4. **Case 2 — Held for Approval, Then Unlocked (`0.60 tUSD8` Market Report):**
+   - Ask: *"Use `wardgate_fetch_x402` on `https://wardgate.vercel.app/api/x402/demo/market-report`."*
+   - **Expected (Step A):** `outcome: "pending_owner_approval"`, `holdReason: "ABOVE_AUTO_CEILING"`, returns `quarantineId` and `approvalDashboardUrl`. Zero `tUSD8` has left the vault yet (`0.60 tUSD8` reserved).
+   - **Owner Action (Step B):** Open `https://wardgate.vercel.app/?view=quarantine` in your wallet browser and click **Approve** on that held item.
+   - **Expected (Step C):** Ask the agent: *"Call `wardgate_check_payment_status` for that `quarantineId`."* It verifies the on-chain approval transaction, redeems the `x402` proof once, and returns `status: "approved_and_settled"` + the unlocked `unlockedX402Data` Market Report!
+5. **Case 3 — Low-Score Seller Held & Rejected (`0.05 tUSD8` Cheap Signals):**
+   - Ask: *"Use `wardgate_fetch_x402` on `https://wardgate.vercel.app/api/x402/demo/cheap-signals`."*
+   - **Expected (Step A):** `outcome: "pending_owner_approval"`, `holdReason: "LOW_TRUST_SCORE"` (`25 < 70`).
+   - **Owner Action (Step B):** Open **Quarantine** on WardGate and click **Reject**.
+   - **Expected (Step C):** Calling `wardgate_check_payment_status` returns `status: "rejected_by_owner"`, and `wardgate_get_vault_status` confirms **`0 tUSD8` left the vault** (`0.05 tUSD8` returned to `availableTusd8`).
+6. **Case 4 — Hard-Blocked Over Per-Tx Limit (`1.20 tUSD8` Bulk Data):**
+   - Ask: *"Use `wardgate_fetch_x402` on `https://wardgate.vercel.app/api/x402/demo/bulk-data` (do not set `maxAmountTusd8`)."*
+   - **Expected:** `outcome: "blocked_by_firewall"`, `error.code: "ExceedsPerTxCap"` (`1.20 tUSD8 > 1.00 tUSD8`), `0 tUSD8` moved, no transaction broadcast needed.
 
 ---
 

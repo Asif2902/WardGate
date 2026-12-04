@@ -579,7 +579,10 @@ export function verifyWotsMerkleProofJS(expectedRoot, messageDigest, pqProof) {
  */
 export class StatefulWotsMerkleSigner {
   constructor(treeOrOpts = {}) {
-    this.tree = treeOrOpts.pqRoot ? treeOrOpts : generateWotsMerkleTree(treeOrOpts);
+    this.tree =
+      treeOrOpts.pqRoot && Array.isArray(treeOrOpts.leavesHex)
+        ? treeOrOpts
+        : generateWotsMerkleTree(treeOrOpts);
     this.nextLeafIndex = Number(treeOrOpts.nextLeafIndex || 0);
     this.boundDigests = new Map(Object.entries(treeOrOpts.boundDigests || {}).map(([k, v]) => [Number(k), String(v).toLowerCase()]));
   }

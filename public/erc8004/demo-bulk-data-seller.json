@@ -1,0 +1,9 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "[DEMO SELLER] QDay Full-Archive Bulk Dataset API",
+  "description": "Demo Seller #4 for WardGate x402 verification on QDay Aevum Testnet (1.20 tUSD8, exceeds 1.00 tUSD8 maxPerTx).",
+  "endpoints": [
+    { "name": "x402", "endpoint": "/api/x402/demo/bulk-data" }
+  ],
+  "demoSeller": true
+}

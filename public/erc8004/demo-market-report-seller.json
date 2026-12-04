@@ -1,0 +1,9 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "[DEMO SELLER] QDay Institutional Market Report API",
+  "description": "Demo Seller #2 for WardGate x402 verification on QDay Aevum Testnet (0.60 tUSD8, trusted seller above auto-approve ceiling).",
+  "endpoints": [
+    { "name": "x402", "endpoint": "/api/x402/demo/market-report" }
+  ],
+  "demoSeller": true
+}

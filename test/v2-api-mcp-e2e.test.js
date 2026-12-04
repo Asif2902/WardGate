@@ -32,9 +32,14 @@ const OVERRIDDEN_ENV_KEYS = [
   "REGISTRY_V2_ADDRESS",
   "VAULT_V2_IMPLEMENTATION_ADDRESS",
   "VAULT_FACTORY_ADDRESS",
+  "LEGACY_VAULT_FACTORY_ADDRESS",
   "TRUSTED_MERCHANT_ADDRESS",
   "UNTRUSTED_MERCHANT_ADDRESS",
   "ATTACKER_ADDRESS",
+  "DEMO_WEATHER_SELLER_ADDRESS",
+  "DEMO_MARKET_SELLER_ADDRESS",
+  "DEMO_SIGNALS_SELLER_ADDRESS",
+  "DEMO_BULK_SELLER_ADDRESS",
   "RELAYER_PRIVATE_KEY",
   "X402_TRUSTED_PRICE_UNITS",
   "X402_UNTRUSTED_PRICE_UNITS",
@@ -140,14 +145,41 @@ test.before(async () => {
   ).wait();
   await (await registryV2.registerFor(untrustedMerchant.address, "/erc8004/untrusted-endpoint.json")).wait();
 
+  // Register & attest the 4 Demo Paid x402 API sellers with distinct wallets & on-chain scores
+  const demoWeatherSeller = ethers.Wallet.createRandom();
+  const demoMarketSeller = ethers.Wallet.createRandom();
+  const demoSignalsSeller = ethers.Wallet.createRandom();
+  const demoBulkSeller = ethers.Wallet.createRandom();
+
+  const attestSeller = async (sellerAddr, uri, score, reason) => {
+    await (await registryV2.registerFor(sellerAddr, uri)).wait();
+    const d = await registryV2.computePQDigest(
+      deployer.address,
+      ethers.id("SET_ATTESTED_SCORE"),
+      ethers.keccak256(coder.encode(["address", "uint8", "bytes32"], [sellerAddr, score, ethers.id(reason)])),
+      await registryV2.pqNonceOf(deployer.address)
+    );
+    await (await registryV2.setAttestedScore(sellerAddr, score, reason, adminRegPQ.signNext(d).encoded)).wait();
+  };
+
+  await attestSeller(demoWeatherSeller.address, "/erc8004/demo-weather-seller.json", 95, "Demo seller #1");
+  await attestSeller(demoMarketSeller.address, "/erc8004/demo-market-report-seller.json", 91, "Demo seller #2");
+  await attestSeller(demoSignalsSeller.address, "/erc8004/demo-cheap-signals-seller.json", 25, "Demo seller #3");
+  await attestSeller(demoBulkSeller.address, "/erc8004/demo-bulk-data-seller.json", 93, "Demo seller #4");
+
   process.env.CHAIN_ID = String(net.chainId);
   process.env.TUSD8_ADDRESS = await tusd8.getAddress();
   process.env.REGISTRY_V2_ADDRESS = await registryV2.getAddress();
   process.env.VAULT_V2_IMPLEMENTATION_ADDRESS = await vaultImpl.getAddress();
   process.env.VAULT_FACTORY_ADDRESS = await vaultFactory.getAddress();
+  process.env.LEGACY_VAULT_FACTORY_ADDRESS = "";
   process.env.TRUSTED_MERCHANT_ADDRESS = trustedMerchant.address;
   process.env.UNTRUSTED_MERCHANT_ADDRESS = untrustedMerchant.address;
   process.env.ATTACKER_ADDRESS = attacker.address;
+  process.env.DEMO_WEATHER_SELLER_ADDRESS = demoWeatherSeller.address;
+  process.env.DEMO_MARKET_SELLER_ADDRESS = demoMarketSeller.address;
+  process.env.DEMO_SIGNALS_SELLER_ADDRESS = demoSignalsSeller.address;
+  process.env.DEMO_BULK_SELLER_ADDRESS = demoBulkSeller.address;
   process.env.RELAYER_PRIVATE_KEY = relayerWallet.privateKey;
   process.env.X402_TRUSTED_PRICE_UNITS = "100000";
   process.env.X402_UNTRUSTED_PRICE_UNITS = "100000";
@@ -1287,5 +1319,178 @@ test("OAuth 2.1 E2E: Claude.ai & ChatGPT discovery, DCR, CIMD, PKCE S256, form-u
   assert.equal(rfcRevoke.status, 200);
   const afterRfcRevoke = await callMcpRpc(roTok.access_token, "tools/list", {});
   assert.equal(afterRfcRevoke.status, 401);
+});
+
+test("4 demo paid x402 APIs: auto-pay, above-ceiling hold+approve, low-score hold+reject, over-max hard block & per-request single-use binding", async () => {
+  const { ethers } = hh;
+  const signers = await ethers.getSigners();
+  const deployer = signers[0];
+  const carol = signers[7];
+  const carolPQ = new StatefulWotsMerkleSigner({ height: 5 });
+
+  const tusd8 = await ethers.getContractAt("ERC20PermitTestFixture", process.env.TUSD8_ADDRESS, deployer);
+  const factory = await ethers.getContractAt("WardGateVaultFactory", process.env.VAULT_FACTORY_ADDRESS, deployer);
+
+  await (await tusd8.mint(carol.address, 5_000_000n)).wait();
+  await (await factory.connect(carol).createVault(0, carolPQ.pqRoot)).wait();
+  const [carolVaultAddr] = await factory.getVaultsByOwner(carol.address);
+  const carolVault = await ethers.getContractAt("WardGateVaultV2", carolVaultAddr, carol);
+  await (await tusd8.connect(carol).approve(carolVaultAddr, 5_000_000n)).wait();
+  await (await carolVault.deposit(5_000_000n)).wait();
+
+  const carolSession = ethers.Wallet.createRandom();
+  const cfg = {
+    sessionKey: carolSession.address,
+    expiresAt: BigInt(Math.floor(Date.now() / 1000) + 7 * 86400),
+    cooldownSeconds: 0n,
+    minReputationScore: 70,
+    maxPerTx: 1_000_000n, // 1.00 tUSD8
+    autoApproveMaxTx: 500_000n, // 0.50 tUSD8
+    dailyCap: 5_000_000n,
+    weeklyCap: 20_000_000n,
+    monthlyCap: 60_000_000n,
+    allowlistOnly: false,
+    requirePreApprovedIntent: false,
+  };
+  const paramsHash = await carolVault.hashSessionConfig(cfg);
+  const [, , pqN0] = await carolVault.getPQStatus();
+  const sessDigest = await carolVault.computePQDigest(ethers.id("CONFIGURE_SESSION"), paramsHash, pqN0);
+  await (await carolVault.configureSession(cfg, carolPQ.signNext(sessDigest).encoded)).wait();
+
+  const carolAuth = await signInWithSiwe(carol);
+  const pairResp = await fetch(`${baseUrl}/api/agents`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-WardGate-Session": carolAuth.sessionToken,
+    },
+    body: JSON.stringify({
+      action: "create",
+      vaultAddress: carolVaultAddr,
+      sessionKeyAddress: carolSession.address,
+      sessionPrivateKey: carolSession.privateKey,
+      agentName: "Carol Demo Verifier Agent",
+      custodyMode: "envelope",
+    }),
+  });
+  const { mcpToken } = await pairResp.json();
+  assert.equal(pairResp.status, 200);
+
+  // Verify public catalog JSON & /demos HTML page
+  const catRes = await fetch(`${baseUrl}/api/x402/demo`);
+  assert.equal(catRes.status, 200);
+  const catJson = await catRes.json();
+  assert.equal(catJson.isDemoCatalog, true);
+  assert.equal(catJson.sellers.length, 4);
+
+  const demosHtmlRes = await fetch(`${baseUrl}/demos`);
+  assert.equal(demosHtmlRes.status, 200);
+
+  // Case 1: Weather (0.05 tUSD8, score 95) -> auto-settled & unlocked!
+  const c1 = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_fetch_x402",
+    arguments: { url: "/api/x402/demo/weather", reason: "Case 1 weather test" },
+  });
+  const r1 = JSON.parse(c1.json.result.content[0].text);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.outcome, "settled_and_unlocked");
+  assert.equal(r1.unlockedData.isDemoSeller, true);
+  assert.equal(await tusd8.balanceOf(process.env.DEMO_WEATHER_SELLER_ADDRESS), 50_000n);
+
+  // Verify single-use & per-request binding on Seller #1:
+  // (a) Replaying without challengeToken fails INVALID_REQUEST_CHALLENGE
+  const forgedNoChallenge = encodeX402Header({
+    txHash: r1.txHash,
+    vaultAddress: carolVaultAddr,
+  });
+  const badChallengeRes = await fetch(`${baseUrl}/api/x402/demo/weather`, {
+    headers: { "PAYMENT-SIGNATURE": forgedNoChallenge },
+  });
+  assert.equal(badChallengeRes.status, 402);
+  assert.equal((await badChallengeRes.json()).code, "INVALID_REQUEST_CHALLENGE");
+
+  // (b) Replaying with a fresh 402 challengeToken fails because on-chain taskId belongs to the original request!
+  const fresh402 = await (await fetch(`${baseUrl}/api/x402/demo/weather`)).json();
+  const crossReqProof = encodeX402Header({
+    txHash: r1.txHash,
+    vaultAddress: carolVaultAddr,
+    challengeToken: fresh402.paymentRequirements.challengeToken,
+  });
+  const crossReqRes = await fetch(`${baseUrl}/api/x402/demo/weather`, {
+    headers: { "PAYMENT-SIGNATURE": crossReqProof },
+  });
+  assert.equal(crossReqRes.status, 402);
+  assert.equal((await crossReqRes.json()).code, "NO_MATCHING_PAYMENT_EVENT");
+
+  // Case 2: Market report (0.60 tUSD8, score 91) -> held ABOVE_AUTO_CEILING -> owner approves -> unlocks data!
+  const c2 = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_fetch_x402",
+    arguments: { url: "/api/x402/demo/market-report", reason: "Case 2 market report test" },
+  });
+  const r2 = JSON.parse(c2.json.result.content[0].text);
+  assert.equal(r2.status, 202);
+  assert.equal(r2.outcome, "pending_owner_approval");
+  assert.equal(r2.holdReason, "ABOVE_AUTO_CEILING");
+  assert.equal(await tusd8.balanceOf(process.env.DEMO_MARKET_SELLER_ADDRESS), 0n);
+
+  // Owner approves Quarantine item on-chain WITHOUT calling /api/payments (proving automatic on-chain lookup works too!)
+  const qId2 = BigInt(r2.quarantineId);
+  const [qItem2, qMeta2] = await carolVault.getQuarantineItem(qId2);
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  const [, , pqN1] = await carolVault.getPQStatus();
+  const appDigest = await carolVault.computePQDigest(
+    ethers.id("APPROVE_QUARANTINED"),
+    ethers.keccak256(
+      coder.encode(["uint256", "address", "uint256", "bytes32"], [qId2, qItem2.recipient, qItem2.amount, qMeta2.taskId])
+    ),
+    pqN1
+  );
+  await (await carolVault.approveQuarantined(qId2, carolPQ.signNext(appDigest).encoded)).wait();
+  assert.equal(await tusd8.balanceOf(process.env.DEMO_MARKET_SELLER_ADDRESS), 600_000n);
+
+  const c2Check = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_check_payment_status",
+    arguments: { quarantineId: r2.quarantineId },
+  });
+  const r2Check = JSON.parse(c2Check.json.result.content[0].text);
+  assert.equal(r2Check.status, "approved_and_settled");
+  assert.ok(r2Check.settlementTxHash);
+  assert.equal(r2Check.unlockedX402Data.unlocked, true);
+  assert.equal(r2Check.unlockedX402Data.isDemoSeller, true);
+
+  // Case 3: Cheap signals (0.05 tUSD8, score 25) -> held LOW_TRUST_SCORE -> owner rejects -> 0 tUSD8 leaves!
+  const c3 = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_fetch_x402",
+    arguments: { url: "/api/x402/demo/cheap-signals", reason: "Case 3 cheap signals test" },
+  });
+  const r3 = JSON.parse(c3.json.result.content[0].text);
+  assert.equal(r3.status, 202);
+  assert.equal(r3.outcome, "pending_owner_approval");
+  assert.equal(r3.holdReason, "LOW_TRUST_SCORE");
+
+  await (await carolVault.rejectQuarantined(BigInt(r3.quarantineId))).wait();
+  assert.equal(await tusd8.balanceOf(process.env.DEMO_SIGNALS_SELLER_ADDRESS), 0n);
+  // Vault started with 5.00, paid 0.05 + 0.60 = 0.65 -> exact 4.35 tUSD8 remains!
+  assert.equal(await carolVault.vaultBalance(), 4_350_000n);
+  assert.equal(await carolVault.availableBalance(), 4_350_000n);
+
+  const c3Check = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_check_payment_status",
+    arguments: { quarantineId: r3.quarantineId },
+  });
+  const r3Check = JSON.parse(c3Check.json.result.content[0].text);
+  assert.equal(r3Check.status, "rejected_by_owner");
+
+  // Case 4: Bulk data (1.20 tUSD8, score 93) -> blocked by vault ExceedsPerTxCap (no caller maxAmountTusd8 needed!)
+  const c4 = await callMcpRpc(mcpToken, "tools/call", {
+    name: "wardgate_fetch_x402",
+    arguments: { url: "/api/x402/demo/bulk-data", reason: "Case 4 bulk data test" },
+  });
+  const r4 = JSON.parse(c4.json.result.content[0].text);
+  assert.equal(r4.isError, true);
+  assert.equal(r4.outcome, "blocked_by_firewall");
+  assert.equal(r4.error.code, "ExceedsPerTxCap");
+  assert.equal(await tusd8.balanceOf(process.env.DEMO_BULK_SELLER_ADDRESS), 0n);
+  assert.equal(await carolVault.vaultBalance(), 4_350_000n);
 });
 });

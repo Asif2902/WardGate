@@ -1,0 +1,9 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "[DEMO SELLER] Unverified Alpha Signals Feed",
+  "description": "Demo Seller #3 for WardGate x402 verification on QDay Aevum Testnet (0.05 tUSD8, low trust score 25/100).",
+  "endpoints": [
+    { "name": "x402", "endpoint": "/api/x402/demo/cheap-signals" }
+  ],
+  "demoSeller": true
+}

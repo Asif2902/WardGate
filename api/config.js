@@ -5,6 +5,7 @@ import {
   getFactoryContract,
   getProvider,
 } from "../lib/chain.js";
+import { WARDGATE_FACTORY_ABI } from "../shared/abis.js";
 
 export default async function handler(req, res) {
   if (req.method !== "GET") {
@@ -22,35 +23,63 @@ export default async function handler(req, res) {
 
   try {
     const provider = getProvider();
-    const calls = [provider.getBlockNumber()];
+    const blockNumber = await provider.getBlockNumber();
+    let totalDeployedVaults = null;
 
     if (ethers.isAddress(cfg.vaultFactoryAddress)) {
       const factory = getFactoryContract(provider);
-      calls.push(factory.totalVaults());
+      totalDeployedVaults = Number(await factory.totalVaults());
+
       if (queryOwner) {
-        calls.push(factory.getVaultsByOwner(queryOwner));
-        calls.push(factory.primaryVault(queryOwner));
-        calls.push(factory.predictVaultAddress(queryOwner, 0));
+        const [newVaultsRaw, newPrimary, predictedFirst] = await Promise.all([
+          factory.getVaultsByOwner(queryOwner),
+          factory.primaryVault(queryOwner),
+          factory.predictVaultAddress(queryOwner, 0),
+        ]);
+        const merged = Array.from(newVaultsRaw || []).map((v) => ethers.getAddress(v));
+        let legacyPrimary = null;
+
+        if (
+          ethers.isAddress(cfg.legacyVaultFactoryAddress) &&
+          cfg.legacyVaultFactoryAddress.toLowerCase() !== cfg.vaultFactoryAddress.toLowerCase()
+        ) {
+          try {
+            const legacyFactory = new ethers.Contract(cfg.legacyVaultFactoryAddress, WARDGATE_FACTORY_ABI, provider);
+            const [legVaultsRaw, legPrimary] = await Promise.all([
+              legacyFactory.getVaultsByOwner(queryOwner),
+              legacyFactory.primaryVault(queryOwner),
+            ]);
+            totalDeployedVaults += Number(await legacyFactory.totalVaults().catch(() => 0n));
+            for (const lv of Array.from(legVaultsRaw || [])) {
+              const cs = ethers.getAddress(lv);
+              if (!merged.includes(cs)) merged.push(cs);
+            }
+            if (legPrimary && legPrimary !== ethers.ZeroAddress) {
+              legacyPrimary = ethers.getAddress(legPrimary);
+            }
+          } catch {
+            // Ignore when legacy factory is absent on local Hardhat chain
+          }
+        }
+
+        const primary =
+          newPrimary && newPrimary !== ethers.ZeroAddress
+            ? ethers.getAddress(newPrimary)
+            : legacyPrimary || merged[0] || null;
+        userVaultDiscovery = {
+          owner: queryOwner,
+          hasVault: merged.length > 0,
+          primaryVault: primary,
+          vaults: merged,
+          predictedFirstVault: predictedFirst,
+        };
       }
     }
 
-    const results = await Promise.all(calls);
     networkSnapshot = {
-      blockNumber: Number(results[0]),
-      totalDeployedVaults: results[1] !== undefined ? Number(results[1]) : null,
+      blockNumber: Number(blockNumber),
+      totalDeployedVaults,
     };
-
-    if (queryOwner && results.length >= 5) {
-      const vaults = Array.from(results[2] || []);
-      const primary = results[3] && results[3] !== ethers.ZeroAddress ? results[3] : vaults[0] || null;
-      userVaultDiscovery = {
-        owner: queryOwner,
-        hasVault: vaults.length > 0,
-        primaryVault: primary,
-        vaults,
-        predictedFirstVault: results[4],
-      };
-    }
   } catch (err) {
     networkSnapshot = { error: err.message };
   }

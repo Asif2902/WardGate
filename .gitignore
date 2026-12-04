@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 .pq-admin-keys.local.json
+.demo-sellers.local.json
+.demo-test-vault.local.json
+.demo-live-report.local.json
 
 # Dependencies
 node_modules/

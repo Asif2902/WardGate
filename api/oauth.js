@@ -3,9 +3,9 @@ import { ethers } from "ethers";
 import { getAuthenticatedSession } from "../lib/auth.js";
 import {
   getEnvConfig,
-  getFactoryContract,
   getProvider,
   getVaultV2Contract,
+  verifyGenuineWardGateVault,
 } from "../lib/chain.js";
 import {
   extractOAuthRootSecret,
@@ -678,12 +678,11 @@ export default async function handler(req, res) {
       const cfg = getEnvConfig();
       const provider = getProvider();
       if (ethers.isAddress(cfg.vaultFactoryAddress)) {
-        const factory = getFactoryContract(provider);
-        const genuine = await factory.isWardGateVault(vaultAddress);
+        const genuine = await verifyGenuineWardGateVault(vaultAddress);
         if (!genuine) {
           return res.status(400).json({
             ok: false,
-            error: "Vault was not deployed by the official WardGateVaultFactory.",
+            error: "Vault was not deployed by an official WardGateVaultFactory.",
           });
         }
       }

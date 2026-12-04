@@ -12,6 +12,7 @@ import mcpHandler from "../api/mcp.js";
 import oauthHandler from "../api/oauth.js";
 import trustedX402Handler from "../api/x402/trusted.js";
 import untrustedX402Handler from "../api/x402/untrusted.js";
+import demoX402Handler from "../api/x402/demo.js";
 import agentExecuteHandler from "../api/agent/execute.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,11 @@ const API_ROUTES = {
   "/oauth/revoke": oauthHandler,
   "/api/x402/trusted": trustedX402Handler,
   "/api/x402/untrusted": untrustedX402Handler,
+  "/api/x402/demo": demoX402Handler,
+  "/api/x402/demo/weather": demoX402Handler,
+  "/api/x402/demo/market-report": demoX402Handler,
+  "/api/x402/demo/cheap-signals": demoX402Handler,
+  "/api/x402/demo/bulk-data": demoX402Handler,
   "/api/agent/execute": agentExecuteHandler,
 };
 
@@ -144,7 +150,9 @@ export function createWardGateServer() {
     const relativePath =
       pathname === "/" || pathname === "/oauth/authorize"
         ? "index.html"
-        : pathname.replace(/^\/+/, "");
+        : pathname === "/demos"
+          ? "demos.html"
+          : pathname.replace(/^\/+/, "");
     const safePath = path.normalize(path.join(PUBLIC_DIR, relativePath));
     if (!safePath.startsWith(PUBLIC_DIR)) {
       res.status(403).end("Forbidden");

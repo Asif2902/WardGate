@@ -740,6 +740,18 @@ function wireAccessibleTablistArrows(selector, activateFn) {
 /* ==========================================================================
    Smart Contract Helpers (Factory, Vault V2, Registry V2, tUSD8, Multicall3)
    ========================================================================== */
+const LEGACY_VAULT_V20_ABI = [
+  "function getVaultSnapshot(address sessionKey) view returns ((address vaultOwner, uint8 paymentMode, uint256 vaultTotal, uint256 vaultAvailable, uint256 reservedQuarantine, uint256 pendingQuarantineCount, uint256 totalQuarantineCount, uint256 sessionKeyCount, (bool activeNow, bool allowlistOnly, bool requirePreApprovedIntent, uint8 minReputationScore, uint64 expiresAt, uint64 cooldownSeconds, uint64 cooldownRemaining, uint64 dayResetAt, uint64 weekResetAt, uint64 monthResetAt, uint256 maxPerTx, uint256 autoApproveMaxTx, uint256 dailyCap, uint256 effectiveSpentDay, uint256 remainingDay, uint256 weeklyCap, uint256 effectiveSpentWeek, uint256 remainingWeek, uint256 monthlyCap, uint256 effectiveSpentMonth, uint256 remainingMonth) session))",
+  "function withdraw(address to, uint256 amount)",
+  "function setPaymentMode(uint8 newMode)",
+  "function configureSession((address sessionKey, uint64 expiresAt, uint64 cooldownSeconds, uint8 minReputationScore, uint256 maxPerTx, uint256 autoApproveMaxTx, uint256 dailyCap, uint256 weeklyCap, uint256 monthlyCap, bool allowlistOnly, bool requirePreApprovedIntent) cfg)",
+  "function setRecipientAllowlist(address recipient, bool allowed)",
+  "function setRecipientDenylist(address recipient, bool denied)",
+  "function approveIntent(bytes32 intentHash)",
+  "function approveQuarantined(uint256 qId)",
+];
+const legacyV20SnapshotIface = new ethers.Interface(LEGACY_VAULT_V20_ABI);
+
 function isV2RegistryAvailable() {
   return Boolean(state.config?.registryV2Address && ethers.isAddress(state.config.registryV2Address));
 }
@@ -1515,7 +1527,29 @@ async function discoverUserVaults() {
   ]);
 
   const vaults = Array.from(rawVaults || []).map((v) => ethers.getAddress(v));
+  const legacySet = new Set();
+  const legFacAddr = state.config?.legacyVaultFactoryAddress;
+  if (
+    legFacAddr &&
+    ethers.isAddress(legFacAddr) &&
+    legFacAddr.toLowerCase() !== state.config.vaultFactoryAddress.toLowerCase()
+  ) {
+    try {
+      const legacyFac = new ethers.Contract(legFacAddr, WARDGATE_FACTORY_ABI, state.rpcProvider);
+      const legVaults = await legacyFac.getVaultsByOwner(ws.account);
+      for (const lv of Array.from(legVaults || [])) {
+        const cs = ethers.getAddress(lv);
+        if (!vaults.includes(cs)) {
+          vaults.push(cs);
+          legacySet.add(cs.toLowerCase());
+        }
+      }
+    } catch {
+      // Ignore if legacy factory is unavailable
+    }
+  }
   state.userVaults = vaults;
+  state.legacyVaultSet = legacySet;
 
   if (vaults.length === 0) {
     disconnectedRow.hidden = true;
@@ -1524,6 +1558,7 @@ async function discoverUserVaults() {
     $("predicted-vault-addr").textContent = predictedFirst;
     $("onboarding-owner-addr").textContent = shortHash(ws.account);
     state.activeVaultAddress = null;
+    state.activeVaultHasPQ = false;
     state.audit?.setVaultAddress(null);
     resetVaultKpisForNoVault();
     return;
@@ -1533,11 +1568,18 @@ async function discoverUserVaults() {
   onboardingRow.hidden = true;
   activeRow.hidden = false;
 
+  const urlVaultParam = new URL(window.location.href).searchParams.get("vault");
+  const requestedVault =
+    urlVaultParam && ethers.isAddress(urlVaultParam) && vaults.includes(ethers.getAddress(urlVaultParam))
+      ? ethers.getAddress(urlVaultParam)
+      : null;
+
   if (!state.activeVaultAddress || !vaults.includes(state.activeVaultAddress)) {
     const preferred =
-      primary && primary !== ethers.ZeroAddress && vaults.includes(ethers.getAddress(primary))
+      requestedVault ||
+      (primary && primary !== ethers.ZeroAddress && vaults.includes(ethers.getAddress(primary))
         ? ethers.getAddress(primary)
-        : vaults[0];
+        : vaults[0]);
     state.activeVaultAddress = preferred;
     state.selectedSessionKey = null;
     state.policyFormSessionKey = null;
@@ -1546,6 +1588,7 @@ async function discoverUserVaults() {
     state.lastAgentsRenderSig = null;
     state.lastAuditRenderSig = null;
   }
+  state.activeVaultHasPQ = !legacySet.has(state.activeVaultAddress.toLowerCase());
 
   const vaultSelectSig = `${state.activeVaultAddress}|${vaults.join(",")}`;
   const selectEl = $("select-user-vault");
@@ -1555,7 +1598,8 @@ async function discoverUserVaults() {
     vaults.forEach((vAddr, idx) => {
       const opt = document.createElement("option");
       opt.value = vAddr;
-      opt.textContent = `Vault #${idx + 1} · ${shortHash(vAddr)}`;
+      const isLeg = legacySet.has(vAddr.toLowerCase());
+      opt.textContent = `Vault #${idx + 1} · ${shortHash(vAddr)}${isLeg ? " (V2.0)" : " (PQ)"}`;
       if (vAddr === state.activeVaultAddress) opt.selected = true;
       selectEl.appendChild(opt);
     });
@@ -1730,8 +1774,22 @@ async function fetchSnapshotViaMulticallOrDirect() {
         descriptors.forEach((d, idx) => {
           const item = rawResults[idx];
           if (item?.success && item.returnData && item.returnData !== "0x") {
-            const res = d.contract.interface.decodeFunctionResult(d.method, item.returnData);
-            decoded[d.key] = res.length === 1 ? res[0] : res;
+            if (d.key === "snapshot" && (item.returnData.length - 2) / 2 === 928) {
+              const [legSnap] = legacyV20SnapshotIface.decodeFunctionResult("getVaultSnapshot", item.returnData);
+              state.activeVaultHasPQ = false;
+              decoded.snapshot = {
+                ...legSnap,
+                pqVerifier: ethers.ZeroAddress,
+                pqRoot: null,
+                pqNonce: 0n,
+              };
+            } else {
+              const res = d.contract.interface.decodeFunctionResult(d.method, item.returnData);
+              decoded[d.key] = res.length === 1 ? res[0] : res;
+              if (d.key === "snapshot") {
+                state.activeVaultHasPQ = Boolean(decoded.snapshot?.pqRoot && decoded.snapshot.pqRoot !== ethers.ZeroHash);
+              }
+            }
           }
         });
         return decoded;
@@ -1754,11 +1812,24 @@ async function fetchSnapshotViaMulticallOrDirect() {
     blockNumPromise,
     vault ? vault.getSessionKeys() : [],
     vault
-      ? vault.getVaultSnapshot(
-          state.selectedSessionKey && ethers.isAddress(state.selectedSessionKey)
-            ? state.selectedSessionKey
-            : ethers.ZeroAddress
-        )
+      ? (async () => {
+          const sessArg =
+            state.selectedSessionKey && ethers.isAddress(state.selectedSessionKey)
+              ? state.selectedSessionKey
+              : ethers.ZeroAddress;
+          const rawHex = await state.rpcProvider.call({
+            to: vault.target,
+            data: vault.interface.encodeFunctionData("getVaultSnapshot", [sessArg]),
+          });
+          if ((rawHex.length - 2) / 2 === 928) {
+            const [legSnap] = legacyV20SnapshotIface.decodeFunctionResult("getVaultSnapshot", rawHex);
+            state.activeVaultHasPQ = false;
+            return { ...legSnap, pqVerifier: ethers.ZeroAddress, pqRoot: null, pqNonce: 0n };
+          }
+          const [snap] = vault.interface.decodeFunctionResult("getVaultSnapshot", rawHex);
+          state.activeVaultHasPQ = Boolean(snap?.pqRoot && snap.pqRoot !== ethers.ZeroHash);
+          return snap;
+        })()
       : null,
     vault ? vault.getPendingQuarantinePage(0, 25) : [],
     account ? tusd8.balanceOf(account) : 0n,
@@ -2316,31 +2387,34 @@ async function executePendingQuarantineDecision() {
 
     let tx;
     if (action.approve) {
-      const [qItem, qMeta] = await vaultRead.getQuarantineItem(action.qId);
-      const pqProof = await signVaultActionEncoded(
-        vaultAddr,
-        VAULT_PQ_ACTIONS.APPROVE_QUARANTINED,
-        ["uint256", "address", "uint256", "bytes32"],
-        [BigInt(action.qId), qItem.recipient, qItem.amount, qMeta.taskId]
-      );
-      tx = await vault.approveQuarantined(action.qId, pqProof);
+      if (state.activeVaultHasPQ !== false) {
+        const [qItem, qMeta] = await vaultRead.getQuarantineItem(action.qId);
+        const pqProof = await signVaultActionEncoded(
+          vaultAddr,
+          VAULT_PQ_ACTIONS.APPROVE_QUARANTINED,
+          ["uint256", "address", "uint256", "bytes32"],
+          [BigInt(action.qId), qItem.recipient, qItem.amount, qMeta.taskId]
+        );
+        tx = await vault.approveQuarantined(action.qId, pqProof);
+      } else {
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.approveQuarantined(action.qId);
+      }
     } else {
       tx = await vault.rejectQuarantined(action.qId);
     }
     const receipt = await waitTxConfirmed(tx);
 
-    if (isSiweMatchingWallet()) {
-      await apiFetch("/api/payments", {
-        method: "POST",
-        body: {
-          action: "record_resolution",
-          vaultAddress: vaultAddr,
-          qId: Number(action.qId),
-          status: action.approve ? "approved" : "rejected",
-          txHash: receipt.hash,
-        },
-      }).catch(() => {});
-    }
+    await apiFetch("/api/payments", {
+      method: "POST",
+      body: {
+        action: "record_resolution",
+        vaultAddress: vaultAddr,
+        qId: Number(action.qId),
+        status: action.approve ? "approved" : "rejected",
+        txHash: receipt.hash,
+      },
+    }).catch(() => {});
 
     closeAccessibleModal($("quarantine-confirm-dialog"));
     showToast(
@@ -4029,14 +4103,21 @@ function wireEvents() {
       const ownerAddr = await signer.getAddress();
       const { vault } = getWriteContracts(signer, vaultAddr);
 
-      showToast("info", `Signing local WOTS+/Merkle proof & withdrawing ${fmtUsdDetail(amountUnits)}…`);
-      const pqProof = await signVaultActionEncoded(
-        vaultAddr,
-        VAULT_PQ_ACTIONS.WITHDRAW,
-        ["address", "uint256"],
-        [ownerAddr, amountUnits]
-      );
-      const tx = await vault.withdraw(ownerAddr, amountUnits, pqProof);
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        showToast("info", `Signing local WOTS+/Merkle proof & withdrawing ${fmtUsdDetail(amountUnits)}…`);
+        const pqProof = await signVaultActionEncoded(
+          vaultAddr,
+          VAULT_PQ_ACTIONS.WITHDRAW,
+          ["address", "uint256"],
+          [ownerAddr, amountUnits]
+        );
+        tx = await vault.withdraw(ownerAddr, amountUnits, pqProof);
+      } else {
+        showToast("info", `Withdrawing ${fmtUsdDetail(amountUnits)}…`);
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.withdraw(ownerAddr, amountUnits);
+      }
       const receipt = await waitTxConfirmed(tx);
       showToast("success", `Withdrew ${fmtUsdDetail(amountUnits)} in block #${receipt.blockNumber}.`, receipt.hash);
       $("form-withdraw").reset();
@@ -4059,11 +4140,17 @@ function wireEvents() {
       const vaultAddr = requireActiveVaultAddress();
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
-      const pqProof =
-        newMode === 1
-          ? "0x"
-          : await signVaultActionEncoded(vaultAddr, VAULT_PQ_ACTIONS.SET_PAYMENT_MODE, ["uint8"], [Number(newMode)]);
-      const tx = await vault.setPaymentMode(newMode, pqProof);
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        const pqProof =
+          newMode === 1
+            ? "0x"
+            : await signVaultActionEncoded(vaultAddr, VAULT_PQ_ACTIONS.SET_PAYMENT_MODE, ["uint8"], [Number(newMode)]);
+        tx = await vault.setPaymentMode(newMode, pqProof);
+      } else {
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.setPaymentMode(newMode);
+      }
       showToast("info", "Updating vault payment mode on QDay Aevum…", tx.hash);
       const receipt = await waitTxConfirmed(tx);
       succeeded = true;
@@ -4189,23 +4276,28 @@ function wireEvents() {
         requirePreApprovedIntent: $("input-require-intent").checked,
       };
 
-      const isTightening = vaultRead ? await vaultRead.isStrictSessionTightening(sessionCfg) : false;
-      let pqProofHex = "0x";
-      if (!isTightening) {
-        showToast("info", "Signing local WOTS+/Merkle proof for session authorization…");
-        const proof = await signVaultPQAction({
-          chainId: state.config.chainId,
-          vaultAddress: vaultAddr,
-          vaultContract: vaultRead,
-          actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
-          paramsHash: hashSessionConfigParams(ethers, sessionCfg),
-        });
-        pqProofHex = proof.encoded;
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        const isTightening = vaultRead ? await vaultRead.isStrictSessionTightening(sessionCfg) : false;
+        let pqProofHex = "0x";
+        if (!isTightening) {
+          showToast("info", "Signing local WOTS+/Merkle proof for session authorization…");
+          const proof = await signVaultPQAction({
+            chainId: state.config.chainId,
+            vaultAddress: vaultAddr,
+            vaultContract: vaultRead,
+            actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
+            paramsHash: hashSessionConfigParams(ethers, sessionCfg),
+          });
+          pqProofHex = proof.encoded;
+        } else {
+          showToast("info", "Tightening active session rules (owner key only)…");
+        }
+        tx = await vault.configureSession(sessionCfg, pqProofHex);
       } else {
-        showToast("info", "Tightening active session rules (owner key only)…");
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.configureSession(sessionCfg);
       }
-
-      const tx = await vault.configureSession(sessionCfg, pqProofHex);
       const receipt = await waitTxConfirmed(tx);
       state.selectedSessionKey = sessionKey;
       state.policyFormSessionKey = null;
@@ -4296,14 +4388,20 @@ function wireEvents() {
       if (!preview) return;
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
-      showToast("info", `Signing WOTS+/Merkle proof & approving intent ${shortHash(preview.intentHash)}…`);
-      const pqProof = await signVaultActionEncoded(
-        vaultAddr,
-        VAULT_PQ_ACTIONS.APPROVE_INTENT,
-        ["bytes32"],
-        [preview.intentHash]
-      );
-      const tx = await vault.approveIntent(preview.intentHash, pqProof);
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        showToast("info", `Signing WOTS+/Merkle proof & approving intent ${shortHash(preview.intentHash)}…`);
+        const pqProof = await signVaultActionEncoded(
+          vaultAddr,
+          VAULT_PQ_ACTIONS.APPROVE_INTENT,
+          ["bytes32"],
+          [preview.intentHash]
+        );
+        tx = await vault.approveIntent(preview.intentHash, pqProof);
+      } else {
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.approveIntent(preview.intentHash);
+      }
       const receipt = await waitTxConfirmed(tx);
       showToast("success", `Intent approved in block #${receipt.blockNumber}.`, receipt.hash);
       await updateIntentPreview();
@@ -4397,15 +4495,21 @@ function wireEvents() {
       const checksumAddr = ethers.getAddress(addr);
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
-      const pqProof = nextVal
-        ? await signVaultActionEncoded(
-            vaultAddr,
-            VAULT_PQ_ACTIONS.SET_RECIPIENT_ALLOWLIST,
-            ["address", "bool"],
-            [checksumAddr, true]
-          )
-        : "0x";
-      const tx = await vault.setRecipientAllowlist(checksumAddr, nextVal, pqProof);
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        const pqProof = nextVal
+          ? await signVaultActionEncoded(
+              vaultAddr,
+              VAULT_PQ_ACTIONS.SET_RECIPIENT_ALLOWLIST,
+              ["address", "bool"],
+              [checksumAddr, true]
+            )
+          : "0x";
+        tx = await vault.setRecipientAllowlist(checksumAddr, nextVal, pqProof);
+      } else {
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.setRecipientAllowlist(checksumAddr, nextVal);
+      }
       showToast("info", "Updating vault allowlist…", tx.hash);
       const receipt = await waitTxConfirmed(tx);
       succeeded = true;
@@ -4436,15 +4540,21 @@ function wireEvents() {
       const checksumAddr = ethers.getAddress(addr);
       const signer = await requireSigner();
       const { vault } = getWriteContracts(signer, vaultAddr);
-      const pqProof = !nextVal
-        ? await signVaultActionEncoded(
-            vaultAddr,
-            VAULT_PQ_ACTIONS.SET_RECIPIENT_DENYLIST,
-            ["address", "bool"],
-            [checksumAddr, false]
-          )
-        : "0x";
-      const tx = await vault.setRecipientDenylist(checksumAddr, nextVal, pqProof);
+      let tx;
+      if (state.activeVaultHasPQ !== false) {
+        const pqProof = !nextVal
+          ? await signVaultActionEncoded(
+              vaultAddr,
+              VAULT_PQ_ACTIONS.SET_RECIPIENT_DENYLIST,
+              ["address", "bool"],
+              [checksumAddr, false]
+            )
+          : "0x";
+        tx = await vault.setRecipientDenylist(checksumAddr, nextVal, pqProof);
+      } else {
+        const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+        tx = await legVault.setRecipientDenylist(checksumAddr, nextVal);
+      }
       showToast("info", "Updating vault denylist…", tx.hash);
       const receipt = await waitTxConfirmed(tx);
       succeeded = true;
@@ -4735,19 +4845,26 @@ function wireEvents() {
       const ownerAddr = await signer.getAddress();
       let vaultAddr = state.activeVaultAddress;
       if (vaultAddr && ethers.isAddress(vaultAddr)) {
-        const { vault } = getWriteContracts(signer, vaultAddr);
-        const { vault: vaultRead } = getReadContracts(vaultAddr);
-        showToast("info", `Signing WOTS+/Merkle proof & authorizing session ${shortHash(sessionWallet.address)}…`);
-        const pqProof = await signVaultPQAction({
-          chainId: state.config.chainId,
-          vaultAddress: vaultAddr,
-          vaultContract: vaultRead,
-          actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
-          paramsHash: hashSessionConfigParams(ethers, sessionCfg),
-        });
-        const tx = await vault.configureSession(sessionCfg, pqProof.encoded);
-        showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
-        await waitTxConfirmed(tx);
+        if (state.activeVaultHasPQ !== false) {
+          const { vault } = getWriteContracts(signer, vaultAddr);
+          const { vault: vaultRead } = getReadContracts(vaultAddr);
+          showToast("info", `Signing WOTS+/Merkle proof & authorizing session ${shortHash(sessionWallet.address)}…`);
+          const pqProof = await signVaultPQAction({
+            chainId: state.config.chainId,
+            vaultAddress: vaultAddr,
+            vaultContract: vaultRead,
+            actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
+            paramsHash: hashSessionConfigParams(ethers, sessionCfg),
+          });
+          const tx = await vault.configureSession(sessionCfg, pqProof.encoded);
+          showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+          await waitTxConfirmed(tx);
+        } else {
+          const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+          const tx = await legVault.configureSession(sessionCfg);
+          showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+          await waitTxConfirmed(tx);
+        }
       } else {
         const { factory } = getWriteContracts(signer, null);
         const { factory: factoryRead } = getReadContracts(null);
@@ -5263,19 +5380,26 @@ function wireEvents() {
       const ownerAddr = await signer.getAddress();
       let vaultAddr = state.activeVaultAddress;
       if (vaultAddr && ethers.isAddress(vaultAddr)) {
-        const { vault } = getWriteContracts(signer, vaultAddr);
-        const { vault: vaultRead } = getReadContracts(vaultAddr);
-        showToast("info", `Signing WOTS+/Merkle proof & authorizing OAuth session ${shortHash(sessionWallet.address)}…`);
-        const pqProof = await signVaultPQAction({
-          chainId: state.config.chainId,
-          vaultAddress: vaultAddr,
-          vaultContract: vaultRead,
-          actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
-          paramsHash: hashSessionConfigParams(ethers, sessionCfg),
-        });
-        const tx = await vault.configureSession(sessionCfg, pqProof.encoded);
-        showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
-        await waitTxConfirmed(tx);
+        if (state.activeVaultHasPQ !== false) {
+          const { vault } = getWriteContracts(signer, vaultAddr);
+          const { vault: vaultRead } = getReadContracts(vaultAddr);
+          showToast("info", `Signing WOTS+/Merkle proof & authorizing OAuth session ${shortHash(sessionWallet.address)}…`);
+          const pqProof = await signVaultPQAction({
+            chainId: state.config.chainId,
+            vaultAddress: vaultAddr,
+            vaultContract: vaultRead,
+            actionTag: ethers.id(VAULT_PQ_ACTIONS.CONFIGURE_SESSION),
+            paramsHash: hashSessionConfigParams(ethers, sessionCfg),
+          });
+          const tx = await vault.configureSession(sessionCfg, pqProof.encoded);
+          showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+          await waitTxConfirmed(tx);
+        } else {
+          const legVault = new ethers.Contract(vaultAddr, LEGACY_VAULT_V20_ABI, signer);
+          const tx = await legVault.configureSession(sessionCfg);
+          showToast("info", "Confirming session rules on QDay Aevum…", tx.hash);
+          await waitTxConfirmed(tx);
+        }
       } else {
         const { factory } = getWriteContracts(signer, null);
         const { factory: factoryRead } = getReadContracts(null);

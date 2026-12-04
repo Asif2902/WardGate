@@ -59,5 +59,51 @@
       "address": "0xeFeCBb8a0B85c91Ff5F270Da190ba984397F7fbf",
       "effectiveScore": 35
     }
+  },
+  "demoSellers": {
+    "weather": {
+      "label": "[DEMO SELLER] Aevum Weather Telemetry API",
+      "address": "0xC8830c37b2deBdddF44685Da0AeD2F268D367613",
+      "route": "/api/x402/demo/weather",
+      "priceUnits": "50000",
+      "priceTusd8": "0.05",
+      "onChainScore": 95,
+      "registerTxHash": "0x2c3094f35c6168ca44e5d463e87489d18ad4acadfc96c7b09148b9aede2a3170",
+      "attestTxHash": "0x3932950cae76252be829eb3627c4b6f9cffc14f18c4ee46eb92dc1c25c5df6c3",
+      "explorer": "https://explorer-test.qday.info/address/0xC8830c37b2deBdddF44685Da0AeD2F268D367613"
+    },
+    "marketReport": {
+      "label": "[DEMO SELLER] QDay Institutional Market Report API",
+      "address": "0x0dC846f2c45167ad188a57B014A953Ec01e00A8E",
+      "route": "/api/x402/demo/market-report",
+      "priceUnits": "600000",
+      "priceTusd8": "0.60",
+      "onChainScore": 91,
+      "registerTxHash": "0x4b3d4107dfe1a1ba25413b51e310d41284bb0484fddc01e39b69e0483dc4143a",
+      "attestTxHash": "0xbad9cf059987a4fb11e25f91ccae7ad50ced594208551037f080a76a6e61cfae",
+      "explorer": "https://explorer-test.qday.info/address/0x0dC846f2c45167ad188a57B014A953Ec01e00A8E"
+    },
+    "cheapSignals": {
+      "label": "[DEMO SELLER] Unverified Alpha Signals Feed",
+      "address": "0x608002828C7Ec258a32238EeDFbdeE2f5338F557",
+      "route": "/api/x402/demo/cheap-signals",
+      "priceUnits": "50000",
+      "priceTusd8": "0.05",
+      "onChainScore": 25,
+      "registerTxHash": "0x1fe62fe7f5c86f7fc6872217d624d623604850fe7557b574012d739155f006ab",
+      "attestTxHash": "0xdfe290db5b45f4535e75949cde7ebc32d310f0b3d8c4828f64a55fe8183028ab",
+      "explorer": "https://explorer-test.qday.info/address/0x608002828C7Ec258a32238EeDFbdeE2f5338F557"
+    },
+    "bulkData": {
+      "label": "[DEMO SELLER] QDay Full-Archive Bulk Dataset API",
+      "address": "0xF7B5C8c83e61522f619f5EEA388A864bF0144C9A",
+      "route": "/api/x402/demo/bulk-data",
+      "priceUnits": "1200000",
+      "priceTusd8": "1.20",
+      "onChainScore": 93,
+      "registerTxHash": "0xcf37a67c0482110e6fe114a5906c5271858e4e538fde49138fe8e42865c21994",
+      "attestTxHash": "0x2f43f6145457d15f1ce36b8cb527ff71fe0adf1ad29ae7860c00471153ed006f",
+      "explorer": "https://explorer-test.qday.info/address/0xF7B5C8c83e61522f619f5EEA388A864bF0144C9A"
+    }
   }
 }

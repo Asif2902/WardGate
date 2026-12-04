@@ -5,6 +5,7 @@ import {
   getProvider,
   getRegistryContract,
   getVaultV2Contract,
+  readVaultSnapshot,
   verifyGenuineWardGateVault,
 } from "../../lib/chain.js";
 import {
@@ -187,7 +188,11 @@ export default async function handler(req, res) {
     const vault = getVaultV2Contract(vaultAddress, provider);
     const registry = getRegistryContract(provider);
     const taskId = normalizeTaskId(body.taskId || `sandbox-${mode}-${Date.now()}`);
-    const snap = await vault.getVaultSnapshot(sessionWallet ? sessionWallet.address : ethers.ZeroAddress);
+    const snap = await readVaultSnapshot(
+      vaultAddress,
+      sessionWallet ? sessionWallet.address : ethers.ZeroAddress,
+      provider
+    );
     const modeLabel = Number(snap.paymentMode) === 1 ? "MANUAL_APPROVAL" : "AUTOMATIC";
 
     // Flow A: Live x402 Trusted or Untrusted Sandbox Flow

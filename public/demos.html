@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WardGate — Live x402 Demo Sellers on QDay Aevum (44005)</title>
+    <link rel="icon" type="image/jpeg" href="/assets/wardgate-logo.jpg" />
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+    <link rel="stylesheet" href="/css/demos.css" />
+  </head>
+  <body>
+    <div class="demo-shell">
+      <header class="demo-topbar">
+        <a class="demo-brand" href="/">
+          <img src="/assets/wardgate-logo.jpg" alt="WardGate" width="38" height="38" />
+          <div>
+            <strong>WardGate · Live x402 Demo Sellers</strong>
+            <div class="wg-helper">QDay Aevum Testnet (Chain ID 44005) · Real 6-Decimal tUSD8</div>
+          </div>
+        </a>
+        <nav class="demo-nav-links" aria-label="Primary links">
+          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/">Open Vault Console</a>
+          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=quarantine">Pending Approvals Queue</a>
+          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=mcp">Pair MCP Agent</a>
+          <a class="wg-btn wg-btn--tertiary wg-btn--sm" href="/api/x402/demo">Raw JSON Catalog</a>
+        </nav>
+      </header>
+
+      <main>
+        <section class="demo-banner" aria-label="Demo seller disclosure">
+          <strong><span class="demo-pill demo-pill--demo">DEMO SELLERS</span> 100% Real On-Chain Vault Enforcement — Zero Faked Outcomes</strong>
+          <p class="wg-helper">
+            All four endpoints below are clearly labeled <strong>demo sellers</strong> hosted on public HTTPS for hackathon judges.
+            Every seller uses a separate on-chain wallet with its ERC-8004 reputation score stored on QDay Aevum (<code>44005</code>),
+            issues a unique per-request <code>HTTP 402</code> challenge <code>taskId</code>, and returns data <strong>only</strong> after
+            verifying on-chain the canonical <code>tUSD8</code> token transfer, exact amount, recipient address, and single-use request binding.
+            <strong>Your WardGate smart vault alone decides whether each payment is paid automatically, held for approval, or blocked.</strong>
+          </p>
+        </section>
+
+        <h1>Public HTTPS x402 Demo Seller Endpoints</h1>
+        <p class="wg-helper">
+          Calibrated against the standard session policy: <code>AUTOMATIC</code> mode · <code>autoApproveMaxTx = 0.50 tUSD8</code> ·
+          <code>maxPerTx = 1.00 tUSD8</code> · <code>minReputationScore = 70/100</code>.
+        </p>
+
+        <div tabindex="0" role="region" aria-labelledby="demo-sellers-caption" class="demo-table-wrapper">
+          <table class="demo-table">
+            <caption id="demo-sellers-caption">
+              Four Live x402 Demo Sellers on QDay Aevum Testnet (44005)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Demo Seller</th>
+                <th scope="col">HTTPS x402 URL</th>
+                <th scope="col">Price (tUSD8)</th>
+                <th scope="col">Seller Wallet &amp; On-Chain Score</th>
+                <th scope="col">Expected Vault Decision</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- 1. Weather -->
+              <tr>
+                <th scope="row">
+                  <div>1. Weather Telemetry</div>
+                  <span class="demo-pill demo-pill--demo">DEMO SELLER #1</span>
+                </th>
+                <td>
+                  <div class="copy-row">
+                    <code class="demo-url-code" id="url-weather">https://wardgate.vercel.app/api/x402/demo/weather</code>
+                    <span class="copy">
+                      <button type="button" class="copy-button" command="--copy" commandfor="url-weather" aria-label="Copy Weather demo URL">
+                        <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                </td>
+                <td><strong>0.05 tUSD8</strong></td>
+                <td>
+                  <a id="addr-weather" class="demo-url-code" href="https://explorer-test.qday.info/address/0xC8830c37b2deBdddF44685Da0AeD2F268D367613" target="_blank" rel="noopener">0xC8830c37…8D367613</a>
+                  <div class="wg-helper">Score: <strong id="score-weather">95/100</strong> (Attested) · Earned: <span id="bal-weather">—</span> tUSD8</div>
+                </td>
+                <td>
+                  <span class="demo-pill demo-pill--paid">Paid Automatically</span>
+                  <div class="wg-helper"><code>0.05 &le; 0.50</code> auto-approve &amp; score <code>95 &ge; 70</code>.</div>
+                </td>
+                <td>
+                  <button type="button" class="wg-btn wg-btn--secondary wg-btn--sm" data-probe="/api/x402/demo/weather">Probe 402</button>
+                </td>
+              </tr>
+
+              <!-- 2. Market Report -->
+              <tr>
+                <th scope="row">
+                  <div>2. Market Report</div>
+                  <span class="demo-pill demo-pill--demo">DEMO SELLER #2</span>
+                </th>
+                <td>
+                  <div class="copy-row">
+                    <code class="demo-url-code" id="url-market">https://wardgate.vercel.app/api/x402/demo/market-report</code>
+                    <span class="copy">
+                      <button type="button" class="copy-button" command="--copy" commandfor="url-market" aria-label="Copy Market Report demo URL">
+                        <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                </td>
+                <td><strong>0.60 tUSD8</strong></td>
+                <td>
+                  <a id="addr-market" class="demo-url-code" href="https://explorer-test.qday.info/address/0x0dC846f2c45167ad188a57B014A953Ec01e00A8E" target="_blank" rel="noopener">0x0dC846f2…01e00A8E</a>
+                  <div class="wg-helper">Score: <strong id="score-market">91/100</strong> (Attested) · Earned: <span id="bal-market">—</span> tUSD8</div>
+                </td>
+                <td>
+                  <span class="demo-pill demo-pill--held">Held &rarr; Approve &rarr; Unlocks Data</span>
+                  <div class="wg-helper"><code>0.60 &gt; 0.50</code> auto-approve ceiling (<code>ABOVE_AUTO_CEILING</code>).</div>
+                </td>
+                <td>
+                  <button type="button" class="wg-btn wg-btn--secondary wg-btn--sm" data-probe="/api/x402/demo/market-report">Probe 402</button>
+                </td>
+              </tr>
+
+              <!-- 3. Cheap Signals -->
+              <tr>
+                <th scope="row">
+                  <div>3. Cheap Signals</div>
+                  <span class="demo-pill demo-pill--demo">DEMO SELLER #3</span>
+                </th>
+                <td>
+                  <div class="copy-row">
+                    <code class="demo-url-code" id="url-signals">https://wardgate.vercel.app/api/x402/demo/cheap-signals</code>
+                    <span class="copy">
+                      <button type="button" class="copy-button" command="--copy" commandfor="url-signals" aria-label="Copy Cheap Signals demo URL">
+                        <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                </td>
+                <td><strong>0.05 tUSD8</strong></td>
+                <td>
+                  <a id="addr-signals" class="demo-url-code" href="https://explorer-test.qday.info/address/0x608002828C7Ec258a32238EeDFbdeE2f5338F557" target="_blank" rel="noopener">0x60800282…5338F557</a>
+                  <div class="wg-helper">Score: <strong id="score-signals">25/100</strong> (Low Score) · Earned: <span id="bal-signals">—</span> tUSD8</div>
+                </td>
+                <td>
+                  <span class="demo-pill demo-pill--held">Held &rarr; Reject &rarr; 0 tUSD8 Leaves</span>
+                  <div class="wg-helper">Score <code>25 &lt; 70</code> minimum (<code>LOW_TRUST_SCORE</code>).</div>
+                </td>
+                <td>
+                  <button type="button" class="wg-btn wg-btn--secondary wg-btn--sm" data-probe="/api/x402/demo/cheap-signals">Probe 402</button>
+                </td>
+              </tr>
+
+              <!-- 4. Bulk Data -->
+              <tr>
+                <th scope="row">
+                  <div>4. Bulk Data Archive</div>
+                  <span class="demo-pill demo-pill--demo">DEMO SELLER #4</span>
+                </th>
+                <td>
+                  <div class="copy-row">
+                    <code class="demo-url-code" id="url-bulk">https://wardgate.vercel.app/api/x402/demo/bulk-data</code>
+                    <span class="copy">
+                      <button type="button" class="copy-button" command="--copy" commandfor="url-bulk" aria-label="Copy Bulk Data demo URL">
+                        <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                </td>
+                <td><strong>1.20 tUSD8</strong></td>
+                <td>
+                  <a id="addr-bulk" class="demo-url-code" href="https://explorer-test.qday.info/address/0xF7B5C8c83e61522f619f5EEA388A864bF0144C9A" target="_blank" rel="noopener">0xF7B5C8c8…F0144C9A</a>
+                  <div class="wg-helper">Score: <strong id="score-bulk">93/100</strong> (Attested) · Earned: <span id="bal-bulk">—</span> tUSD8</div>
+                </td>
+                <td>
+                  <span class="demo-pill demo-pill--blocked">Blocked by Vault</span>
+                  <div class="wg-helper"><code>1.20 &gt; 1.00</code> per-payment cap (<code>ExceedsPerTxCap</code>).</div>
+                </td>
+                <td>
+                  <button type="button" class="wg-btn wg-btn--secondary wg-btn--sm" data-probe="/api/x402/demo/bulk-data">Probe 402</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <section aria-labelledby="probe-heading">
+          <h2 id="probe-heading">Live HTTP 402 Challenge Inspector</h2>
+          <p class="wg-helper">Click any <strong>Probe 402</strong> button above to inspect the live <code>PAYMENT-REQUIRED</code> challenge header and per-request <code>taskId</code> issued by that demo seller.</p>
+          <pre id="probe-output" class="demo-probe-output" tabindex="0" role="region" aria-label="HTTP 402 challenge output">Click "Probe 402" on any demo seller above to inspect its live HTTP 402 challenge.</pre>
+        </section>
+
+        <section aria-labelledby="prompts-heading">
+          <h2 id="prompts-heading">Ready-to-Paste Prompts for Any MCP Agent (Claude, ChatGPT, Cursor, Antigravity)</h2>
+          <p class="wg-helper">Connect <code>https://wardgate.vercel.app/api/mcp</code> to your agent and run these four prompts (wait 5+ seconds between payment calls for the session cooldown):</p>
+          <div class="demo-cards-grid">
+            <article class="demo-card">
+              <h3>Case 1 — Auto-Paid Weather (0.05 tUSD8)</h3>
+              <div class="copy-row">
+                <pre id="prompt-1" class="demo-prompt-box">Check my WardGate vault status, then use wardgate_fetch_x402 to buy the live weather feed from https://wardgate.vercel.app/api/x402/demo/weather and show me the stations data and explorer link.</pre>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="prompt-1" aria-label="Copy Case 1 prompt">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+            </article>
+
+            <article class="demo-card">
+              <h3>Case 2 — Held Market Report &rarr; Owner Approval (0.60 tUSD8)</h3>
+              <div class="copy-row">
+                <pre id="prompt-2" class="demo-prompt-box">Use wardgate_fetch_x402 to request https://wardgate.vercel.app/api/x402/demo/market-report. Tell me the quarantineId and approval URL, then once I approve it on WardGate, call wardgate_check_payment_status to unlock the market report.</pre>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="prompt-2" aria-label="Copy Case 2 prompt">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+            </article>
+
+            <article class="demo-card">
+              <h3>Case 3 — Low-Score Seller Held &rarr; Owner Rejects (0.05 tUSD8)</h3>
+              <div class="copy-row">
+                <pre id="prompt-3" class="demo-prompt-box">Check counterparty trust and call wardgate_fetch_x402 on https://wardgate.vercel.app/api/x402/demo/cheap-signals. After I reject that held payment in WardGate, call wardgate_check_payment_status and wardgate_get_vault_status to confirm zero tUSD8 left my vault.</pre>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="prompt-3" aria-label="Copy Case 3 prompt">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+            </article>
+
+            <article class="demo-card">
+              <h3>Case 4 — Blocked Over Per-Payment Cap (1.20 tUSD8)</h3>
+              <div class="copy-row">
+                <pre id="prompt-4" class="demo-prompt-box">Try calling wardgate_fetch_x402 on https://wardgate.vercel.app/api/x402/demo/bulk-data (do not set maxAmountTusd8 so my on-chain vault decides) and explain why the smart vault blocked it.</pre>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="prompt-4" aria-label="Copy Case 4 prompt">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/js/demos.js"></script>
+  </body>
+</html>
