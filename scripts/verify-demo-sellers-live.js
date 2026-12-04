@@ -535,7 +535,7 @@ async function main() {
   assert.equal(case4Blocked.isError, true);
   assert.equal(case4Blocked.outcome, "blocked_by_firewall");
   assert.equal(case4Blocked.error?.code, "ExceedsPerTxCap");
-  console.log(`  [OK] Case 4 BLOCKED by on-chain vault firewall: ${case4Blocked.error.code} (${case4Blocked.error.message}) | txHash=none`);
+  console.log(`  [OK] Case 4 BLOCKED by on-chain vault firewall: ${case4Blocked.error.code} (${case4Blocked.error.detail}) | txHash=none`);
   report.cases.case4BulkData = case4Blocked;
 
   fs.writeFileSync(REPORT_OUT_PATH, JSON.stringify(report, null, 2), "utf8");
