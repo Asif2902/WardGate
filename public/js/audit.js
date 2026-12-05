@@ -43,14 +43,25 @@ function shortAddr(addr) {
 }
 
 function fmtUsd(val) {
-  const num = Number(ethers.formatUnits(BigInt(val), 6));
+  let big = 0n;
+  if (typeof val === "bigint") {
+    big = val;
+  } else if (val !== null && val !== undefined && val !== "") {
+    try {
+      big = BigInt(val);
+    } catch {
+      big = 0n;
+    }
+  }
+  const num = Number(ethers.formatUnits(big, 6));
   return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} tUSD8`;
 }
 
 function serializeArgs(args) {
   const out = {};
   if (!args) return out;
-  for (const [key, val] of Object.entries(args)) {
+  const source = typeof args.toObject === "function" ? args.toObject() : args;
+  for (const [key, val] of Object.entries(source)) {
     if (/^\d+$/.test(key)) continue;
     out[key] = typeof val === "bigint" ? val.toString() : val;
   }

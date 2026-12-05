@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>WardGate — Live x402 Demo Sellers on QDay Aevum (44005)</title>
     <link rel="icon" type="image/jpeg" href="/assets/wardgate-logo.jpg" />
+    <script src="/js/theme-init.js"></script>
     <link rel="stylesheet" href="/css/tokens.css" />
-    <link rel="stylesheet" href="/css/base.css" />
     <link rel="stylesheet" href="/css/components.css" />
     <link rel="stylesheet" href="/css/demos.css" />
   </head>
@@ -20,18 +21,28 @@
             <div class="wg-helper">QDay Aevum Testnet (Chain ID 44005) · Real 6-Decimal tUSD8</div>
           </div>
         </a>
-        <nav class="demo-nav-links" aria-label="Primary links">
-          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/">Open Vault Console</a>
-          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=quarantine">Pending Approvals Queue</a>
-          <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=mcp">Pair MCP Agent</a>
-          <a class="wg-btn wg-btn--tertiary wg-btn--sm" href="/api/x402/demo">Raw JSON Catalog</a>
-        </nav>
+        <div class="demo-topbar__actions">
+          <nav class="demo-nav-links" aria-label="Primary links">
+            <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/">Open Vault Console</a>
+            <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=quarantine">Pending Approvals Queue</a>
+            <a class="wg-btn wg-btn--secondary wg-btn--sm" href="/?view=mcp">Pair MCP Agent</a>
+            <a class="wg-btn wg-btn--tertiary wg-btn--sm" href="/api/x402/demo">Raw JSON Catalog</a>
+          </nav>
+          <div class="demo-theme-switcher" role="group" aria-label="Color theme">
+            <button type="button" class="demo-theme-opt is-active" data-theme-choice="system" aria-pressed="true" title="Match device theme">Auto</button>
+            <button type="button" class="demo-theme-opt" data-theme-choice="light" aria-pressed="false" title="Light theme">Light</button>
+            <button type="button" class="demo-theme-opt" data-theme-choice="dark" aria-pressed="false" title="Dark theme">Dark</button>
+          </div>
+        </div>
       </header>
 
-      <main>
+      <main class="demo-main">
         <section class="demo-banner" aria-label="Demo seller disclosure">
-          <strong><span class="demo-pill demo-pill--demo">DEMO SELLERS</span> 100% Real On-Chain Vault Enforcement — Zero Faked Outcomes</strong>
-          <p class="wg-helper">
+          <div class="demo-banner__title">
+            <span class="demo-pill demo-pill--demo">DEMO SELLERS</span>
+            <strong>100% Real On-Chain Vault Enforcement — Zero Faked Outcomes</strong>
+          </div>
+          <p class="demo-banner__body">
             All four endpoints below are clearly labeled <strong>demo sellers</strong> hosted on public HTTPS for hackathon judges.
             Every seller uses a separate on-chain wallet with its ERC-8004 reputation score stored on QDay Aevum (<code>44005</code>),
             issues a unique per-request <code>HTTP 402</code> challenge <code>taskId</code>, and returns data <strong>only</strong> after
@@ -40,11 +51,14 @@
           </p>
         </section>
 
-        <h1>Public HTTPS x402 Demo Seller Endpoints</h1>
-        <p class="wg-helper">
-          Calibrated against the standard session policy: <code>AUTOMATIC</code> mode · <code>autoApproveMaxTx = 0.50 tUSD8</code> ·
-          <code>maxPerTx = 1.00 tUSD8</code> · <code>minReputationScore = 70/100</code>.
-        </p>
+        <section class="demo-section" aria-labelledby="endpoints-heading">
+          <div class="demo-section__header">
+            <h1 id="endpoints-heading">Public HTTPS x402 Demo Seller Endpoints</h1>
+            <p class="wg-helper">
+              Calibrated against the standard session policy: <code>AUTOMATIC</code> mode · <code>autoApproveMaxTx = 0.50 tUSD8</code> ·
+              <code>maxPerTx = 1.00 tUSD8</code> · <code>minReputationScore = 70/100</code>.
+            </p>
+          </div>
 
         <div tabindex="0" role="region" aria-labelledby="demo-sellers-caption" class="demo-table-wrapper">
           <table class="demo-table">
@@ -192,20 +206,25 @@
             </tbody>
           </table>
         </div>
+        </section>
 
-        <section aria-labelledby="probe-heading">
-          <h2 id="probe-heading">Live HTTP 402 Challenge Inspector</h2>
-          <p class="wg-helper">Click any <strong>Probe 402</strong> button above to inspect the live <code>PAYMENT-REQUIRED</code> challenge header and per-request <code>taskId</code> issued by that demo seller.</p>
+        <section class="demo-section" aria-labelledby="probe-heading">
+          <div class="demo-section__header">
+            <h2 id="probe-heading">Live HTTP 402 Challenge Inspector</h2>
+            <p class="wg-helper">Click any <strong>Probe 402</strong> button above to inspect the live <code>PAYMENT-REQUIRED</code> challenge header and per-request <code>taskId</code> issued by that demo seller.</p>
+          </div>
           <pre id="probe-output" class="demo-probe-output" tabindex="0" role="region" aria-label="HTTP 402 challenge output">Click "Probe 402" on any demo seller above to inspect its live HTTP 402 challenge.</pre>
         </section>
 
-        <section aria-labelledby="prompts-heading">
-          <h2 id="prompts-heading">Ready-to-Paste Prompts for Any MCP Agent (Claude, ChatGPT, Cursor, Antigravity)</h2>
-          <p class="wg-helper">Connect <code>https://wardgate.vercel.app/api/mcp</code> to your agent and run these four prompts (wait 5+ seconds between payment calls for the session cooldown):</p>
+        <section class="demo-section" aria-labelledby="prompts-heading">
+          <div class="demo-section__header">
+            <h2 id="prompts-heading">Ready-to-Paste Prompts for Any MCP Agent (Claude, ChatGPT, Cursor, Antigravity)</h2>
+            <p class="wg-helper">Connect <code>https://wardgate.vercel.app/api/mcp</code> to your agent and run these four prompts (wait 5+ seconds between payment calls for the session cooldown):</p>
+          </div>
           <div class="demo-cards-grid">
             <article class="demo-card">
               <h3>Case 1 — Auto-Paid Weather (0.05 tUSD8)</h3>
-              <div class="copy-row">
+              <div class="demo-prompt-wrap">
                 <pre id="prompt-1" class="demo-prompt-box">Check my WardGate vault status, then use wardgate_fetch_x402 to buy the live weather feed from https://wardgate.vercel.app/api/x402/demo/weather and show me the stations data and explorer link.</pre>
                 <span class="copy">
                   <button type="button" class="copy-button" command="--copy" commandfor="prompt-1" aria-label="Copy Case 1 prompt">
@@ -219,7 +238,7 @@
 
             <article class="demo-card">
               <h3>Case 2 — Held Market Report &rarr; Owner Approval (0.60 tUSD8)</h3>
-              <div class="copy-row">
+              <div class="demo-prompt-wrap">
                 <pre id="prompt-2" class="demo-prompt-box">Use wardgate_fetch_x402 to request https://wardgate.vercel.app/api/x402/demo/market-report. Tell me the quarantineId and approval URL, then once I approve it on WardGate, call wardgate_check_payment_status to unlock the market report.</pre>
                 <span class="copy">
                   <button type="button" class="copy-button" command="--copy" commandfor="prompt-2" aria-label="Copy Case 2 prompt">
@@ -233,7 +252,7 @@
 
             <article class="demo-card">
               <h3>Case 3 — Low-Score Seller Held &rarr; Owner Rejects (0.05 tUSD8)</h3>
-              <div class="copy-row">
+              <div class="demo-prompt-wrap">
                 <pre id="prompt-3" class="demo-prompt-box">Check counterparty trust and call wardgate_fetch_x402 on https://wardgate.vercel.app/api/x402/demo/cheap-signals. After I reject that held payment in WardGate, call wardgate_check_payment_status and wardgate_get_vault_status to confirm zero tUSD8 left my vault.</pre>
                 <span class="copy">
                   <button type="button" class="copy-button" command="--copy" commandfor="prompt-3" aria-label="Copy Case 3 prompt">
@@ -247,7 +266,7 @@
 
             <article class="demo-card">
               <h3>Case 4 — Blocked Over Per-Payment Cap (1.20 tUSD8)</h3>
-              <div class="copy-row">
+              <div class="demo-prompt-wrap">
                 <pre id="prompt-4" class="demo-prompt-box">Try calling wardgate_fetch_x402 on https://wardgate.vercel.app/api/x402/demo/bulk-data (do not set maxAmountTusd8 so my on-chain vault decides) and explain why the smart vault blocked it.</pre>
                 <span class="copy">
                   <button type="button" class="copy-button" command="--copy" commandfor="prompt-4" aria-label="Copy Case 4 prompt">

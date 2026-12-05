@@ -115,18 +115,28 @@ const state = {
   walletConnectPromise: null,
 };
 
+function toSafeBigInt(units, fallback = 0n) {
+  if (typeof units === "bigint") return units;
+  if (units === null || units === undefined || units === "") return fallback;
+  try {
+    return BigInt(units);
+  } catch {
+    return fallback;
+  }
+}
+
 function fmtUsdSummary(units) {
-  const num = Number(ethers.formatUnits(BigInt(units), 6));
+  const num = Number(ethers.formatUnits(toSafeBigInt(units), 6));
   return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tUSD8`;
 }
 
 function fmtUsdDetail(units) {
-  const num = Number(ethers.formatUnits(BigInt(units), 6));
+  const num = Number(ethers.formatUnits(toSafeBigInt(units), 6));
   return `${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} tUSD8`;
 }
 
 function fmtShortNum(units) {
-  return Number(ethers.formatUnits(BigInt(units), 6)).toLocaleString(undefined, {
+  return Number(ethers.formatUnits(toSafeBigInt(units), 6)).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -864,12 +874,16 @@ async function refreshPQStatusUi(snap) {
   const progEl = $("pq-leaves-progress");
   if (!badgeSlot || !rootSlot || !verSlot || !nonceEl || !remEl || !progEl) return;
 
-  if (!state.activeVaultAddress || !snap?.pqRoot) {
-    badgeSlot.replaceChildren(createBadge("No vault selected", "neutral"));
+  if (!state.activeVaultAddress || !snap?.pqRoot || snap.pqRoot === ethers.ZeroHash) {
+    badgeSlot.replaceChildren(
+      createBadge(state.activeVaultAddress ? "Legacy V2.0 (ECDSA only)" : "No vault selected", "neutral")
+    );
     rootSlot.textContent = "—";
     verSlot.textContent = "—";
     nonceEl.textContent = "—";
-    remEl.textContent = "—";
+    remEl.textContent = state.activeVaultAddress
+      ? "Deploy or select a PQ vault for WOTS+ Merkle protection"
+      : "—";
     progEl.max = 64;
     progEl.value = 0;
     return;
@@ -1711,6 +1725,79 @@ function populatePolicyFormFromSession(sessionKey, sessionView) {
 /* ==========================================================================
    Batched Multicall3 Live On-Chain State Sync
    ========================================================================== */
+function normalizeSessionView(rawSession) {
+  if (!rawSession) return null;
+  return {
+    activeNow: Boolean(rawSession.activeNow),
+    allowlistOnly: Boolean(rawSession.allowlistOnly),
+    requirePreApprovedIntent: Boolean(rawSession.requirePreApprovedIntent),
+    minReputationScore: Number(rawSession.minReputationScore ?? 0),
+    expiresAt: toSafeBigInt(rawSession.expiresAt),
+    cooldownSeconds: toSafeBigInt(rawSession.cooldownSeconds),
+    cooldownRemaining: toSafeBigInt(rawSession.cooldownRemaining),
+    dayResetAt: toSafeBigInt(rawSession.dayResetAt),
+    weekResetAt: toSafeBigInt(rawSession.weekResetAt),
+    monthResetAt: toSafeBigInt(rawSession.monthResetAt),
+    maxPerTx: toSafeBigInt(rawSession.maxPerTx),
+    autoApproveMaxTx: toSafeBigInt(rawSession.autoApproveMaxTx),
+    dailyCap: toSafeBigInt(rawSession.dailyCap),
+    effectiveSpentDay: toSafeBigInt(rawSession.effectiveSpentDay),
+    remainingDay: toSafeBigInt(rawSession.remainingDay),
+    weeklyCap: toSafeBigInt(rawSession.weeklyCap),
+    effectiveSpentWeek: toSafeBigInt(rawSession.effectiveSpentWeek),
+    remainingWeek: toSafeBigInt(rawSession.remainingWeek),
+    monthlyCap: toSafeBigInt(rawSession.monthlyCap),
+    effectiveSpentMonth: toSafeBigInt(rawSession.effectiveSpentMonth),
+    remainingMonth: toSafeBigInt(rawSession.remainingMonth),
+  };
+}
+
+function decodeVaultSnapshotHex(rawHex, v21Iface) {
+  if (!rawHex || typeof rawHex !== "string" || !rawHex.startsWith("0x") || rawHex === "0x") {
+    return null;
+  }
+  const byteLen = (rawHex.length - 2) / 2;
+  if (byteLen === 928) {
+    // Ethers v6 Result extends Array; extract named properties explicitly rather than spreading `{ ...legSnap }`.
+    const [legSnap] = legacyV20SnapshotIface.decodeFunctionResult("getVaultSnapshot", rawHex);
+    return {
+      vaultOwner: legSnap.vaultOwner,
+      paymentMode: Number(legSnap.paymentMode ?? 0),
+      vaultTotal: toSafeBigInt(legSnap.vaultTotal),
+      vaultAvailable: toSafeBigInt(legSnap.vaultAvailable),
+      reservedQuarantine: toSafeBigInt(legSnap.reservedQuarantine),
+      pendingQuarantineCount: toSafeBigInt(legSnap.pendingQuarantineCount),
+      totalQuarantineCount: toSafeBigInt(legSnap.totalQuarantineCount),
+      sessionKeyCount: toSafeBigInt(legSnap.sessionKeyCount),
+      session: normalizeSessionView(legSnap.session),
+      pqVerifier: ethers.ZeroAddress,
+      pqRoot: null,
+      pqNonce: 0n,
+      hasPQ: false,
+    };
+  }
+  if (byteLen >= 1024) {
+    const [snap] = v21Iface.decodeFunctionResult("getVaultSnapshot", rawHex);
+    const hasPQ = Boolean(snap.pqRoot && snap.pqRoot !== ethers.ZeroHash);
+    return {
+      vaultOwner: snap.vaultOwner,
+      paymentMode: Number(snap.paymentMode ?? 0),
+      vaultTotal: toSafeBigInt(snap.vaultTotal),
+      vaultAvailable: toSafeBigInt(snap.vaultAvailable),
+      reservedQuarantine: toSafeBigInt(snap.reservedQuarantine),
+      pendingQuarantineCount: toSafeBigInt(snap.pendingQuarantineCount),
+      totalQuarantineCount: toSafeBigInt(snap.totalQuarantineCount),
+      sessionKeyCount: toSafeBigInt(snap.sessionKeyCount),
+      session: normalizeSessionView(snap.session),
+      pqVerifier: snap.pqVerifier || ethers.ZeroAddress,
+      pqRoot: hasPQ ? snap.pqRoot : null,
+      pqNonce: toSafeBigInt(snap.pqNonce),
+      hasPQ,
+    };
+  }
+  return null;
+}
+
 async function fetchSnapshotViaMulticallOrDirect() {
   const { vault, registry, tusd8, multicall } = getReadContracts();
   const account = state.walletState?.account || null;
@@ -1774,21 +1861,15 @@ async function fetchSnapshotViaMulticallOrDirect() {
         descriptors.forEach((d, idx) => {
           const item = rawResults[idx];
           if (item?.success && item.returnData && item.returnData !== "0x") {
-            if (d.key === "snapshot" && (item.returnData.length - 2) / 2 === 928) {
-              const [legSnap] = legacyV20SnapshotIface.decodeFunctionResult("getVaultSnapshot", item.returnData);
-              state.activeVaultHasPQ = false;
-              decoded.snapshot = {
-                ...legSnap,
-                pqVerifier: ethers.ZeroAddress,
-                pqRoot: null,
-                pqNonce: 0n,
-              };
+            if (d.key === "snapshot") {
+              const snapObj = decodeVaultSnapshotHex(item.returnData, d.contract.interface);
+              if (snapObj) {
+                state.activeVaultHasPQ = snapObj.hasPQ;
+                decoded.snapshot = snapObj;
+              }
             } else {
               const res = d.contract.interface.decodeFunctionResult(d.method, item.returnData);
               decoded[d.key] = res.length === 1 ? res[0] : res;
-              if (d.key === "snapshot") {
-                state.activeVaultHasPQ = Boolean(decoded.snapshot?.pqRoot && decoded.snapshot.pqRoot !== ethers.ZeroHash);
-              }
             }
           }
         });
@@ -1821,14 +1902,11 @@ async function fetchSnapshotViaMulticallOrDirect() {
             to: vault.target,
             data: vault.interface.encodeFunctionData("getVaultSnapshot", [sessArg]),
           });
-          if ((rawHex.length - 2) / 2 === 928) {
-            const [legSnap] = legacyV20SnapshotIface.decodeFunctionResult("getVaultSnapshot", rawHex);
-            state.activeVaultHasPQ = false;
-            return { ...legSnap, pqVerifier: ethers.ZeroAddress, pqRoot: null, pqNonce: 0n };
+          const snapObj = decodeVaultSnapshotHex(rawHex, vault.interface);
+          if (snapObj) {
+            state.activeVaultHasPQ = snapObj.hasPQ;
           }
-          const [snap] = vault.interface.decodeFunctionResult("getVaultSnapshot", rawHex);
-          state.activeVaultHasPQ = Boolean(snap?.pqRoot && snap.pqRoot !== ethers.ZeroHash);
-          return snap;
+          return snapObj;
         })()
       : null,
     vault ? vault.getPendingQuarantinePage(0, 25) : [],
@@ -1904,12 +1982,12 @@ async function refreshLiveState({ forceOffchain = true } = {}) {
     if (!state.selectedSessionKey && keys.length > 0) {
       const { vault } = getReadContracts();
       let chosenKey = keys[keys.length - 1];
-      let chosenView = await vault.getSessionStatus(chosenKey);
+      let chosenView = normalizeSessionView(await vault.getSessionStatus(chosenKey));
       state.sessionActiveByKey.set(chosenKey.toLowerCase(), Boolean(chosenView.activeNow));
       if (!chosenView.activeNow && keys.length > 1) {
         for (let i = keys.length - 2; i >= 0; i -= 1) {
           const candidate = keys[i];
-          const candView = await vault.getSessionStatus(candidate);
+          const candView = normalizeSessionView(await vault.getSessionStatus(candidate));
           state.sessionActiveByKey.set(candidate.toLowerCase(), Boolean(candView.activeNow));
           if (candView.activeNow) {
             chosenKey = candidate;
@@ -1953,8 +2031,8 @@ async function refreshLiveState({ forceOffchain = true } = {}) {
     const qCount = Number(snap.pendingQuarantineCount);
     $("sum-escrow-count").textContent = `${qCount} pending`;
 
-    const totalNum = Number(ethers.formatUnits(snap.vaultTotal, 6));
-    const availNum = Number(ethers.formatUnits(snap.vaultAvailable, 6));
+    const totalNum = Number(ethers.formatUnits(toSafeBigInt(snap.vaultTotal), 6));
+    const availNum = Number(ethers.formatUnits(toSafeBigInt(snap.vaultAvailable), 6));
     const availPct = totalNum > 0 ? Math.max(0, Math.min(100, (availNum / totalNum) * 100)) : 100;
     const lockedPct = totalNum > 0 ? Math.max(0, 100 - availPct) : 0;
     $("liq-bar-avail").style.inlineSize = `${availPct}%`;

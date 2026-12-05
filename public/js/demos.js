@@ -1,5 +1,49 @@
+const THEME_STORAGE_KEY = "wardgate_theme_v2";
 const timers = new WeakMap();
 let lastAnnouncement = "";
+
+function getThemePreference() {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") return attr;
+  return "system";
+}
+
+function syncThemeButtons() {
+  const pref = getThemePreference();
+  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    const active = btn.dataset.themeChoice === pref;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function applyThemePreference(pref) {
+  const normalized = pref === "light" || pref === "dark" ? pref : "system";
+  if (normalized === "light" || normalized === "dark") {
+    document.documentElement.setAttribute("data-theme", normalized);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+  } catch {}
+  try {
+    document.cookie = `${THEME_STORAGE_KEY}=${normalized}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {}
+  syncThemeButtons();
+}
+
+document.addEventListener("click", (event) => {
+  const themeBtn = event.target.closest("[data-theme-choice]");
+  if (!themeBtn) return;
+  applyThemePreference(themeBtn.dataset.themeChoice);
+});
+
+window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  syncThemeButtons();
+});
+
+syncThemeButtons();
 
 function reportCopy(button, ok) {
   const tip = button.nextElementSibling;
@@ -121,7 +165,8 @@ document.addEventListener("click", async (event) => {
     let decodedHeader = null;
     if (paymentReqB64) {
       try {
-        decodedHeader = JSON.parse(atob(paymentReqB64));
+        const bytes = Uint8Array.from(atob(paymentReqB64), (ch) => ch.charCodeAt(0));
+        decodedHeader = JSON.parse(new TextDecoder().decode(bytes));
       } catch {
         decodedHeader = paymentReqB64;
       }
